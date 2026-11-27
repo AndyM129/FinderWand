@@ -11,6 +11,9 @@ SWIFT_VERSION = 5.0
 // 菜单栏常驻应用：不在 Dock 显示图标，无主窗口
 INFOPLIST_KEY_LSUIElement = YES
 
+// 自动化授权说明：工具栏按钮读取 Finder 当前窗口、终端分屏摆放窗口都要控制「访达」与终端
+INFOPLIST_KEY_NSAppleEventsUsageDescription = FinderWand 需要读取访达当前窗口的路径与选中项，并控制访达与终端窗口，以便执行工具栏按钮与终端分屏。
+
 // 自动生成 Info.plist
 GENERATE_INFOPLIST_FILE = YES
 

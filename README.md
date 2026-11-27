@@ -98,6 +98,8 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 | minAppVersion | 安装所需最低 App 版本 |
 | enabled | 启用开关，仅显式为 `false` 时不加载，缺省视为启用 |
 | timeout | 构建右键菜单时的超时秒数，缺省 1.5，可设 0.1 ~ 2.0 |
+| entries | 使用方式，`[contextMenu]`（Finder 右键菜单，缺省）、`[toolbar]`（Finder 工具栏按钮），可写 `[contextMenu, toolbar]` |
+| toolbarIcon | 工具栏按钮图标：插件文件夹内的图片，或 `sf:<SF Symbol 名>`；只取形状，随明暗模式着色 |
 
 ## 5.3、输出协议（xbar 精简子集）
 
@@ -111,6 +113,8 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
   - `notify=false`：后台执行失败时不发系统通知。
   - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。
   - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」。
+  - 只写 `terminal=`、不写 `bash=`：只打开终端并 cd 到当前目录。
+  - `split=true` / `split=vertical` / `split=horizontal`：配合 `terminal=`，在新终端窗口运行，并与 Finder 窗口等分屏幕（上下 / 上下 / 左右）。
   - `href=<url>`：点击打开链接。
   - `disabled=true`：不可点击（置灰）。
   - `sfimage=<SF Symbol 名>`：菜单项图标（随深浅色自动着色）。
@@ -124,9 +128,30 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 脚本运行时可用：
 
 - 位置参数：`$1` 为当前所在目录，`$2..$n` 为选中的文件路径。
-- 环境变量：`FW_CURRENT_DIR`（当前目录）、`FW_SELECTED_PATHS`（选中项，每行一个）、`FW_PLUGIN_DIR`（本插件所在目录，可用于引用自带资源）。
+- 环境变量：`FW_CURRENT_DIR`（当前目录）、`FW_SELECTED_PATHS`（选中项，每行一个）、`FW_PLUGIN_DIR`（本插件所在目录，可用于引用自带资源）、`FW_ENTRY`（触发方式：`contextMenu` 右键菜单 / `toolbar` 工具栏按钮）。
 
-## 5.5、说明文档
+## 5.5、Finder 工具栏按钮
+
+元信息写了 `entries: [toolbar]` 的插件可以用作 Finder 工具栏按钮，一个插件一个按钮：
+
+1. 菜单栏「Finder 工具栏」中选择插件 →「生成按钮…」，Finder 会选中生成的按钮（位于 `~/Applications/FinderWand Toolbar/`）。
+2. 按住 ⌘ 把它拖到 Finder 窗口的工具栏上。移除时按住 ⌘ 拖出。
+3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，`$1` 为 Finder 最前窗口的目录，`$2..` 为选中项。只有一个菜单项时直接执行，多个时弹出菜单。
+4. 第一次点击时系统会询问是否允许 FinderWand 控制「访达」，请选择允许。
+
+示例（点击按钮即打开终端并与 Finder 上下分屏）：
+
+```bash
+#!/bin/bash
+# ---
+# title: 终端分屏
+# entries: [toolbar]
+# toolbarIcon: sf:apple.terminal
+# ---
+echo "在终端打开 | terminal=true split=vertical"
+```
+
+## 5.6、说明文档
 
 插件目录可放 `README.md` 作为面向用户的使用说明；它与 `main.sh` 头部的元信息分离，机读信息在元信息、人读说明在 README。菜单栏「已安装插件」在检测到 `README.md` 时会提供「查看说明」。
 

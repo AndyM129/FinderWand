@@ -9,14 +9,14 @@ final class PluginService {
 
     static let shared = PluginService()
 
-    private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin")
+    let queue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin")
 
     /// 构建期并行执行各插件的队列
     private let buildRunQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.run",
                                               attributes: .concurrent)
 
     /// 执行菜单动作的队列：与构建分开，耗时动作不阻塞后续右键菜单的构建
-    private let actionQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.action",
+    let actionQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.action",
                                             attributes: .concurrent)
 
     /// 串行写 run.log，避免并发动作的日志交错
@@ -31,7 +31,7 @@ final class PluginService {
     private let logRotationSize = 1024 * 1024
 
     /// 构建期默认的单脚本超时（秒）；插件可用元信息 `timeout` 覆盖
-    private let scriptTimeout: TimeInterval = 1.5
+    let scriptTimeout: TimeInterval = 1.5
 
     /// 构建响应相对扩展等待上限的余量（秒）：到点仍未返回的插件按超时处理
     private let responseMargin: TimeInterval = 0.2
@@ -47,10 +47,12 @@ final class PluginService {
     private var nextActionId = 1
     private var actions: [Int: StoredAction] = [:]
 
-    private struct StoredAction {
+    struct StoredAction {
         let action: PluginAction
         let currentDir: String
         let selected: [String]
+        /// 触发方式（右键菜单 / 工具栏），执行时以 `FW_ENTRY` 传给脚本
+        var entry: PluginEntry = .contextMenu
         /// 菜单项标题与所属插件名，用于失败通知
         let title: String
         let pluginName: String?
@@ -183,8 +185,8 @@ final class PluginService {
     /// 各插件相互独立，改为并行执行以降低 `menu(for:)` 的同步等待时延，结果按文件夹名顺序回填保序。
     /// 到 deadline 仍未返回的插件按超时处理，保证扩展在等待上限内拿到其余插件的菜单。
     private func buildNodes(currentDir: String, selected: [String], deadline: Date) -> [MenuNode] {
-        // 仅加载启用的插件
-        let plugins = installedPlugins().filter { $0.metadata.enabled }
+        // 仅加载启用、且声明用于右键菜单的插件
+        let plugins = installedPlugins().filter { $0.metadata.enabled && $0.metadata.entries.contains(.contextMenu) }
 
         guard !plugins.isEmpty else { return [] }
 
@@ -237,13 +239,13 @@ final class PluginService {
     }
 
     /// 构建期失败提示项：点击打开 run.log
-    private func failureNode(title: String) -> MenuNode {
+    func failureNode(title: String) -> MenuNode {
         let logURL = FWIPC.pluginDirectory.appendingPathComponent(Self.logFileName)
         return MenuNode(title: title, action: .href(logURL.absoluteString))
     }
 
     /// 补齐节点树的主 App 侧信息：把 `image=` 解析为菜单图片数据（扩展读不到插件目录），并记下所属插件名
-    private func prepare(_ nodes: [MenuNode], pluginFolder: URL, pluginName: String) {
+    func prepare(_ nodes: [MenuNode], pluginFolder: URL, pluginName: String) {
         for node in nodes {
             node.pluginName = pluginName
             if let image = node.image {
@@ -323,7 +325,7 @@ final class PluginService {
         }
     }
 
-    private func execute(_ stored: StoredAction) {
+    func execute(_ stored: StoredAction) {
         switch stored.action {
         case .href(let urlString):
             if let url = URL(string: urlString) {
@@ -332,23 +334,39 @@ final class PluginService {
             appendRunLog(summary: "href=\(urlString)", status: 0, output: "")
 
         case .bash(let command):
-            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " "))"
+            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(stored.entry.rawValue)"
             if let choice = command.terminal {
                 let app = TerminalApp.resolve(choice)
-                let result = runInTerminal(app: app,
-                                           path: command.path,
-                                           args: command.args,
-                                           currentDir: stored.currentDir,
-                                           selected: stored.selected)
-                appendRunLog(summary: "terminal(\(app.rawValue)) \(summary)",
+                let commandLine = terminalCommandLine(path: command.path,
+                                                      args: command.args,
+                                                      currentDir: stored.currentDir,
+                                                      selected: stored.selected,
+                                                      entry: stored.entry)
+                let result: RunResult
+                if let direction = command.split {
+                    result = runInTerminalSplit(app: app,
+                                                commandLine: commandLine,
+                                                currentDir: stored.currentDir,
+                                                direction: direction)
+                } else {
+                    result = runInTerminal(app: app, commandLine: commandLine)
+                }
+                let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
+                appendRunLog(summary: "terminal(\(app.rawValue))\(splitNote) \(summary)",
                              status: result.status,
                              output: result.status == 0 ? "已在\(app.displayName)中打开" : result.output)
+
+                // 分屏要控制 Finder 与终端两个 App，最常见的失败是自动化授权被拒，没有提示时用户只会看到「点了没反应」
+                if result.status != 0, command.split != nil, command.notifyOnFailure {
+                    notifyActionFailure(stored, status: result.status, output: result.output)
+                }
             } else {
                 // 后台动作不在右键热路径上，不设超时，运行到脚本自行结束（耗时的 AppleScript 等不会被中途杀掉）
                 let result = run(executable: command.path,
                                  args: command.args,
                                  currentDir: stored.currentDir,
                                  selected: stored.selected,
+                                 entry: stored.entry,
                                  timeout: nil)
                 appendRunLog(summary: summary, status: result.status, output: result.output)
 
@@ -360,7 +378,7 @@ final class PluginService {
     }
 
     /// 后台动作失败：发系统通知，点击打开 run.log
-    private func notifyActionFailure(_ stored: StoredAction, status: Int32, output: String) {
+    func notifyActionFailure(_ stored: StoredAction, status: Int32, output: String) {
         let name = stored.pluginName.map { "「\($0)」" } ?? ""
         let firstLine = output
             .split(whereSeparator: \.isNewline)
@@ -383,13 +401,48 @@ final class PluginService {
     /// - 用独立 osascript 二进制而非进程内 NSAppleScript，规避 ad-hoc 签名下自动化静默失败。
     ///
     /// 等 osascript 结束再返回，便于把「没有自动化权限」等失败写进 run.log。
-    private func runInTerminal(app: TerminalApp,
-                               path: String,
-                               args: [String],
-                               currentDir: String,
-                               selected: [String]) -> RunResult {
-        // 组装命令行：先 cd 到目标目录，再以「环境变量前缀 + 脚本调用」形式执行。
-        // 各段用 " \\\n"（空格 + 反斜杠 + 换行）连接成 shell 续行，便于在终端里分行展示。
+    private func runInTerminal(app: TerminalApp, commandLine: String) -> RunResult {
+        // 命令行经 osascript 的参数传入（脚本里 `item 1 of argv`），不必转义成 AppleScript 字符串字面量
+        run(executable: "/usr/bin/osascript",
+            args: ["-e", app.appleScript(), commandLine],
+            currentDir: "",
+            selected: [],
+            timeout: nil)
+    }
+
+    /// 在终端新窗口运行命令，并与当前目录所在的 Finder 窗口按方向等分该窗口所在屏幕
+    private func runInTerminalSplit(app: TerminalApp,
+                                    commandLine: String,
+                                    currentDir: String,
+                                    direction: SplitDirection) -> RunResult {
+        let directory = currentDir.isEmpty ? FWIPC.realHomeDirectory : currentDir
+        let geometry = TerminalSplit.screenGeometry()
+
+        return run(executable: "/usr/bin/osascript",
+                   args: ["-e", TerminalSplit.appleScript(for: app),
+                          directory, geometry, direction.rawValue, commandLine],
+                   currentDir: "",
+                   selected: [],
+                   timeout: nil)
+    }
+
+    /// 组装发给终端的命令行
+    /// - 有命令：先 cd 到目标目录，再以「环境变量前缀 + 脚本调用」形式执行；
+    ///   各段用 " \\\n"（空格 + 反斜杠 + 换行）连接成 shell 续行，便于在终端里分行展示。
+    /// - 无命令（只写了 `terminal=`）：只 cd 到目标目录。
+    /// 清屏（clear 清可见区，printf \e[3J 清回滚缓冲）与命令放在同一段脚本里，避免两次发送异步返回导致清屏时机错乱。
+    private func terminalCommandLine(path: String,
+                                     args: [String],
+                                     currentDir: String,
+                                     selected: [String],
+                                     entry: PluginEntry) -> String {
+        let clear = "clear && printf '\\e[3J'"
+
+        guard !path.isEmpty else {
+            // cd 放在清屏之前，终端里不留下这行命令
+            return currentDir.isEmpty ? clear : "cd \(shellQuote(currentDir)) && \(clear)"
+        }
+
         var segments: [String] = []
         if !currentDir.isEmpty {
             segments.append("cd \(shellQuote(currentDir)) &&")
@@ -397,37 +450,21 @@ final class PluginService {
         segments.append("FW_CURRENT_DIR=\(shellQuote(currentDir))")
         segments.append("FW_SELECTED_PATHS=\(shellQuote(selected.joined(separator: "\n")))")
         segments.append("FW_PLUGIN_DIR=\(shellQuote(URL(fileURLWithPath: path).deletingLastPathComponent().path))")
+        segments.append("FW_ENTRY=\(entry.rawValue)")
         segments.append(([path] + args).map(shellQuote).joined(separator: " "))
-        let commandLine = segments.joined(separator: " \\\n")
 
-        // 把「清屏」与「真实命令」作为同一段脚本发给终端：先 clear 再执行，避免两次
-        // do script 异步返回导致清屏时机错乱。clear 清可见区，printf \e[3J 清回滚缓冲。
-        let fullScript = "clear && printf '\\e[3J'\n" + commandLine
-
-        // 转义为 AppleScript 字符串字面量：AppleScript 支持 \\ \" \n 转义，
-        // 需把真实反斜杠、双引号、换行分别转义，使 do script 收到含续行与换行的多行命令。
-        let asStringLiteral = "\"" + fullScript
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-            + "\""
-
-        return run(executable: "/usr/bin/osascript",
-                   args: ["-e", app.appleScript(commandLiteral: asStringLiteral)],
-                   currentDir: "",
-                   selected: [],
-                   timeout: nil)
+        return clear + "\n" + segments.joined(separator: " \\\n")
     }
 
     /// shell 单引号安全转义
-    private func shellQuote(_ value: String) -> String {
+    func shellQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     // MARK: - 执行脚本
 
     /// 脚本执行结果
-    private struct RunResult {
+    struct RunResult {
         /// 退出码；启动失败或超时为 -1
         let status: Int32
         /// 标准输出与标准错误的合并内容
@@ -438,11 +475,12 @@ final class PluginService {
 
     /// 执行可执行文件，返回退出码与合并输出
     /// - Parameter timeout: 超时秒数，超时先 SIGTERM、宽限后 SIGKILL；为 nil 时等待脚本自行结束
-    private func run(executable: String,
-                     args: [String],
-                     currentDir: String,
-                     selected: [String],
-                     timeout: TimeInterval?) -> RunResult {
+    func run(executable: String,
+             args: [String],
+             currentDir: String,
+             selected: [String],
+             entry: PluginEntry = .contextMenu,
+             timeout: TimeInterval?) -> RunResult {
         ensureExecutable(executable)
 
         let process = Process()
@@ -461,6 +499,8 @@ final class PluginService {
         environment["FW_SELECTED_PATHS"] = selected.joined(separator: "\n")
         // 插件所在目录，便于目录化插件引用自身携带的资源（如相对图片、辅助脚本）
         environment["FW_PLUGIN_DIR"] = URL(fileURLWithPath: executable).deletingLastPathComponent().path
+        // 触发方式：contextMenu（右键菜单）/ toolbar（工具栏按钮），插件可据此输出不同菜单
+        environment["FW_ENTRY"] = entry.rawValue
         process.environment = environment
 
         if !currentDir.isEmpty {
@@ -525,7 +565,7 @@ final class PluginService {
 
     // MARK: - 日志
 
-    private func appendRunLog(summary: String, status: Int32, output: String) {
+    func appendRunLog(summary: String, status: Int32, output: String) {
         let timestamp = Self.logDateFormatter.string(from: Date())
         let snippet = output.trimmingCharacters(in: .whitespacesAndNewlines)
         let line = "[\(timestamp)] \(summary) exit=\(status)\n  output=\(snippet)\n\n"

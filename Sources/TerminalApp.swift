@@ -50,45 +50,48 @@ enum TerminalApp: String, CaseIterable {
         return app.isInstalled ? app : .terminal
     }
 
-    /// 生成在该终端新窗口 / 新标签页里执行 `commandLiteral` 的 AppleScript
-    /// - Parameter commandLiteral: 已转义好的 AppleScript 字符串字面量（含两侧双引号）
-    func appleScript(commandLiteral: String) -> String {
+    /// 生成在该终端新窗口 / 新标签页里执行命令行的 AppleScript；命令行由 osascript 的第一个参数传入
+    func appleScript() -> String {
         switch self {
         case .terminal:
             // 终端未运行时，激活会自动开一个窗口，直接在该窗口执行，避免多出一个空窗口
             return """
-            set commandLine to \(commandLiteral)
-            if application id "com.apple.Terminal" is running then
-                tell application id "com.apple.Terminal"
-                    activate
-                    do script commandLine
-                end tell
-            else
-                tell application id "com.apple.Terminal"
-                    activate
-                    do script commandLine in window 1
-                end tell
-            end if
+            on run argv
+                set commandLine to item 1 of argv
+                if application id "com.apple.Terminal" is running then
+                    tell application id "com.apple.Terminal"
+                        activate
+                        do script commandLine
+                    end tell
+                else
+                    tell application id "com.apple.Terminal"
+                        activate
+                        do script commandLine in window 1
+                    end tell
+                end if
+            end run
             """
 
         case .iterm:
             // iTerm 已有窗口时开新标签页；刚启动时等它自动开出的窗口，没有再新建
             return """
-            set commandLine to \(commandLiteral)
-            set wasRunning to application id "com.googlecode.iterm2" is running
-            tell application id "com.googlecode.iterm2"
-                activate
-                if wasRunning and (count of windows) > 0 then
-                    tell current window to create tab with default profile
-                else
-                    repeat 20 times
-                        if (count of windows) > 0 then exit repeat
-                        delay 0.1
-                    end repeat
-                    if (count of windows) = 0 then create window with default profile
-                end if
-                tell current session of current window to write text commandLine
-            end tell
+            on run argv
+                set commandLine to item 1 of argv
+                set wasRunning to application id "com.googlecode.iterm2" is running
+                tell application id "com.googlecode.iterm2"
+                    activate
+                    if wasRunning and (count of windows) > 0 then
+                        tell current window to create tab with default profile
+                    else
+                        repeat 20 times
+                            if (count of windows) > 0 then exit repeat
+                            delay 0.1
+                        end repeat
+                        if (count of windows) = 0 then create window with default profile
+                    end if
+                    tell current session of current window to write text commandLine
+                end tell
+            end run
             """
         }
     }

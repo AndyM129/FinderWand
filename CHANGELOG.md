@@ -8,7 +8,11 @@
 
 ## 1.1、新增
 
-- 暂无。
+- Finder 工具栏按钮：插件在元信息里写 `entries: [toolbar]`（可与 `contextMenu` 同时写）即可用作 Finder 工具栏按钮，一个插件一个按钮。插件只有一个菜单项时点击直接执行，有多个时弹出菜单，支持多级子菜单。在菜单栏「Finder 工具栏」中生成按钮，按住 ⌘ 拖到 Finder 工具栏即可；第一次点击时请允许 FinderWand 控制「访达」。
+- 工具栏按钮图标：元信息 `toolbarIcon` 可指定插件文件夹内的图片或 `sf:<SF Symbol 名>`，按模板图片渲染，随明暗模式切换。
+- 终端分屏：菜单项参数 `split=` 配合 `terminal=`，在新终端窗口打开当前目录并与 Finder 窗口等分屏幕；`split=true`（或 `vertical`）上下分屏，`split=horizontal` 左右分屏。系统终端与 iTerm 都支持，右键菜单与工具栏都可用。
+- `terminal=` 不写 `bash=` 时只打开终端并 cd 到当前目录。
+- 插件脚本新增环境变量 `FW_ENTRY`（`contextMenu` / `toolbar`），可按触发方式输出不同菜单。
 
 # 2、历史版本
 

@@ -92,6 +92,24 @@ final class PluginMetadataTests: XCTestCase {
         XCTAssertNil(invalid.timeout)
     }
 
+    func testEntriesDefaultAndParsing() throws {
+        let defaults = PluginMetadataStore.parse(entryURL: try writeEntry("# ---\n# title: T\n# ---\n"))
+        XCTAssertEqual(defaults.entries, [.contextMenu])
+        XCTAssertNil(defaults.toolbarIcon)
+
+        let both = PluginMetadataStore.parse(entryURL: try writeEntry(
+            "# ---\n# entries: [contextMenu, Toolbar]\n# toolbarIcon: sf:terminal\n# ---\n"))
+        XCTAssertEqual(both.entries, [.contextMenu, .toolbar])
+        XCTAssertEqual(both.toolbarIcon, "sf:terminal")
+
+        let toolbarOnly = PluginMetadataStore.parse(entryURL: try writeEntry("# ---\n# entries: [toolbar, typo]\n# ---\n"))
+        XCTAssertEqual(toolbarOnly.entries, [.toolbar])
+
+        // 全部不认识时保持缺省，插件不会从右键菜单消失
+        let unknown = PluginMetadataStore.parse(entryURL: try writeEntry("# ---\n# entries: [foo]\n# ---\n"))
+        XCTAssertEqual(unknown.entries, [.contextMenu])
+    }
+
     func testSetEnabledUpdatesExistingLine() throws {
         let entry = try writeEntry("#!/bin/bash\n# ---\n# title: T\n# enabled: true\n# ---\necho hi\n")
 

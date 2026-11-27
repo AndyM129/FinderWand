@@ -31,6 +31,37 @@ targets:
     dependencies:
       - target: FinderWandSync
         embed: true
+      # 工具栏按钮启动器模板：拷入 Contents/Resources，生成按钮时由宿主复制并改写
+      - target: FinderWandToolbarLauncher
+        embed: true
+        codeSign: false
+        copy:
+          destination: resources
+
+  # Finder 工具栏按钮启动器模板（极小的后台 App，点击后通知宿主并退出）
+  FinderWandToolbarLauncher:
+    type: application
+    platform: macOS
+    sources:
+      - path: ToolbarLauncher
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: YES
+        PRODUCT_NAME: FinderWandToolbarLauncher
+        # 实际 BundleID 在生成按钮时按「宿主 BundleID.toolbar.<插件 id>」改写
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.andym129.finder-wand.toolbar-launcher
+        # 纯后台 App：不在 Dock 显示、也不会被激活。若被激活，它退出时系统会把焦点还给 Finder，
+        # 宿主刚弹出的菜单随之被关闭（实测）
+        INFOPLIST_KEY_LSBackgroundOnly: YES
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_APP_SANDBOX: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: NO
 
   # Finder Sync 扩展（沙箱 appex）
   FinderWandSync:
@@ -85,6 +116,7 @@ targets:
       - path: Sources/PluginMetadata.swift
       - path: Sources/ReleaseNotesView.swift
       - path: Sources/GitHubRepo.swift
+      - path: Sources/ToolbarResolution.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

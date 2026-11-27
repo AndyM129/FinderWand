@@ -16,7 +16,7 @@
 ## 1.2、里程碑划分
 
 - 每个里程碑完成后都应可打包为 `.dmg` 并在 GitHub Releases 发布。
-- 里程碑顺序：M0 工程初始化，M1 打包与发布流水线，M2 菜单栏基础功能，M3 Finder 右键菜单核心能力，M4 自动更新与开机自启，M5 插件协议完善，M6 插件元信息、目录化与分享安装，M7 插件市场按 ID 安装。
+- 里程碑顺序：M0 工程初始化，M1 打包与发布流水线，M2 菜单栏基础功能，M3 Finder 右键菜单核心能力，M4 自动更新与开机自启，M5 插件协议完善，M6 插件元信息、目录化与分享安装，M7 插件市场按 ID 安装，M8 Finder 工具栏按钮与终端分屏。
 - 说明：先跑通打包与发布流程（M1），再逐步叠加功能。
 
 # 2、里程碑拆解
@@ -324,6 +324,33 @@
   - `MenuBarController`：三个入口 + 本地目录用 `NSOpenPanel`；结果处理与「备份后安装/覆盖安装/取消」冲突逻辑三源统一。
   - App 默认版本号提升为 1.0.0（`Base.xcconfig` 与 `project.yml`），便于本地安装要求 1.0.0+ 的插件。
   - 构建校验：Debug `BUILD SUCCEEDED`；插件市场按 id 安装已联调通过。
+
+## 2.9、M8：Finder 工具栏按钮与终端分屏（状态：已实现，开发版自测通过，待用户验收）
+
+目标：插件可声明用于 Finder 工具栏，一个插件一个按钮，点击执行插件；宿主提供「打开终端 + cd + 与 Finder 窗口等分屏幕」的通用能力。详细设计见 `DESIGN.md` 第 5 节。
+
+设计结论（2026-11-27，与用户确认）：
+
+- Finder Sync 原生工具栏项只有一个、点击只能弹菜单，不采用；改为每个插件生成一个启动器 App，用户按住 ⌘ 拖入工具栏。接受首次点击的「控制访达」自动化授权。不自动改 Finder 偏好加入工具栏。
+- 元信息 `entries: [contextMenu, toolbar]`（缺省 contextMenu）声明使用方式；`toolbarIcon` 单独配置按钮图标，按模板图片渲染适配明暗模式。
+- 只有一个一级菜单项时直接执行，否则弹出多级菜单。
+- `split=true|vertical|horizontal` 作为宿主通用能力，默认竖直方向（上下分屏）；系统终端与 iTerm 都支持。OpenIn 插件本次不改。
+
+进展记录：
+
+- 2026-11-27，已实现：
+  - 新增 target `FinderWandToolbarLauncher`（启动器模板，`LSBackgroundOnly`）、`ToolbarButtonManager`（生成、同步、按明暗模式重绘图标、ad-hoc 签名）、`ToolbarActionHandler`（读 Finder 上下文、运行插件、直接执行或弹菜单）、`ToolbarResolution`、`TerminalSplit`。
+  - `PluginMetadata` 增加 `entries`、`toolbarIcon`；`PluginOutputParser` 增加 `split=`，`terminal=` 可不带 `bash=`；脚本环境增加 `FW_ENTRY`；右键菜单只加载声明了 `contextMenu` 的插件。
+  - 终端命令行改由 osascript 参数传入；`Base.xcconfig` 增加 `NSAppleEventsUsageDescription`。
+  - 菜单栏新增「Finder 工具栏」子菜单。
+  - 单元测试 33 个全部通过（新增 entries 解析、split 解析、仅 terminal 打开终端、直接执行 / 弹菜单判定）。
+- 2026-11-27，开发版自测（临时插件 `TerminalHere`、`ToolbarDemo`）：
+  - 生成两个按钮，Info.plist、BundleID、签名、深色图标正确。
+  - 单项插件点击直接执行：系统终端新窗口 cd 到 Finder 当前目录，Finder 在上、终端在下等分屏幕。
+  - 多项插件弹出菜单（含二级、三级子菜单），选择「左右分屏（iTerm）」：Finder 在左、iTerm 在右，iTerm 位于 Finder 当前目录。
+  - 选择「在终端运行 pwd」：终端里环境变量含 `FW_ENTRY=toolbar`，输出为 Finder 当前目录。
+  - 右键菜单（模拟扩展请求）中 `contextMenu` 插件照常出现、只声明 `toolbar` 的 `TerminalHere` 不出现。
+  - 踩坑：①启动器没有 `Contents/Resources` 目录，写图标失败，已在生成时创建；②启动器发通知后立即退出偶发丢通知，改为发完等 0.3s；③菜单栏 App 直接 `popUp(in: nil)` 的菜单会被立即关闭，改为等启动器退出、激活宿主后以鼠标处的透明面板为宿主弹出，启动器设为 `LSBackgroundOnly`。
 
 # 3、待澄清与待决策清单
 

@@ -46,6 +46,21 @@ struct PluginMetadata {
     /// 插件可声明的超时范围（秒）
     /// 上限受右键菜单的整体等待时间约束：扩展最多等 `FWIPC.buildTimeout`（2.5s），需留出进程与 IPC 的余量。
     static let allowedTimeout: ClosedRange<TimeInterval> = 0.1 ... 2.0
+
+    /// 使用方式（`entries`），缺省只用于 Finder 右键菜单
+    var entries: Set<PluginEntry> = [.contextMenu]
+
+    /// 工具栏按钮图标（`toolbarIcon`）：插件文件夹内的相对图片路径，或 `sf:<SF Symbol 名>`；
+    /// 按模板图片渲染（只取形状，按明暗模式着色），缺省用默认图标
+    var toolbarIcon: String?
+}
+
+/// 插件的使用方式（元信息 `entries`），可多选
+enum PluginEntry: String, CaseIterable {
+    /// Finder 右键菜单
+    case contextMenu
+    /// Finder 工具栏按钮
+    case toolbar
 }
 
 /// 插件元信息解析与缓存
@@ -228,6 +243,13 @@ enum PluginMetadataStore {
                 metadata.timeout = min(max(seconds, PluginMetadata.allowedTimeout.lowerBound),
                                        PluginMetadata.allowedTimeout.upperBound)
             }
+        case "entries":
+            // 只认已知取值（不区分大小写）；一个都不认识时保持缺省，避免插件因笔误从右键菜单消失
+            let known = parseTags(value).compactMap { raw in
+                PluginEntry.allCases.first { $0.rawValue.lowercased() == raw.lowercased() }
+            }
+            if !known.isEmpty { metadata.entries = Set(known) }
+        case "toolbarIcon": metadata.toolbarIcon = value
         default: break // 未知 key 忽略，保证向后兼容
         }
     }

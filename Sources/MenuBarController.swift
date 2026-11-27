@@ -46,7 +46,7 @@ final class MenuBarController: NSObject {
     }
 
     /// 填充下拉菜单（清空后重建），每次菜单打开前调用以保证动态信息实时
-    /// 菜单项：打开插件目录、已安装插件、安装插件、新建插件、分割线、检查更新、开机自动运行、终端应用、关于（带版本号）、分割线、退出。
+    /// 菜单项：打开插件目录、已安装插件、安装插件、新建插件、Finder 工具栏、分割线、检查更新、开机自动运行、终端应用、关于（带版本号）、分割线、退出。
     private func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
@@ -67,6 +67,9 @@ final class MenuBarController: NSObject {
 
         menu.addItem(actionItem(title: "新建自定义插件",
                                 action: #selector(newPluginFromTemplate)))
+
+        // Finder 工具栏：为声明了 toolbar 的插件生成 / 移除按钮
+        menu.addItem(toolbarButtonsMenuItem())
 
         menu.addItem(.separator())
 
@@ -406,6 +409,8 @@ final class MenuBarController: NSObject {
                 if succeeded {
                     UserNotifier.notify(title: "FinderWand", body: "✅ 已安装插件「\(id)」")
                     if let menu = self.statusItem.menu { self.populateMenu(menu) }
+                    // 更新安装可能改了标题、图标或 entries，同步已生成的工具栏按钮
+                    ToolbarButtonManager.shared.syncInBackground()
                 } else {
                     UserNotifier.notify(title: "FinderWand", body: "⚠️ 安装插件「\(id)」失败")
                 }
@@ -490,6 +495,8 @@ final class MenuBarController: NSObject {
                 if succeeded {
                     UserNotifier.notify(title: "FinderWand", body: "🗑️ 已卸载插件「\(id)」")
                     if let menu = self.statusItem.menu { self.populateMenu(menu) }
+                    // 插件卸载后，它的工具栏按钮随之失效，一并移除
+                    ToolbarButtonManager.shared.syncInBackground()
                 } else {
                     UserNotifier.notify(title: "FinderWand", body: "⚠️ 卸载插件「\(id)」失败")
                 }
@@ -609,6 +616,134 @@ final class MenuBarController: NSObject {
     /// 退出应用
     @objc private func quit() {
         NSApplication.shared.terminate(nil)
+    }
+
+    // MARK: - Finder 工具栏
+
+    /// 「Finder 工具栏」子菜单：列出声明了 `entries: [toolbar]` 的插件，可生成、重新生成、移除按钮
+    private func toolbarButtonsMenuItem() -> NSMenuItem {
+        let plugins = PluginService.shared.installedPlugins().filter { $0.metadata.entries.contains(.toolbar) }
+        let buttons = ToolbarButtonManager.shared.buttons()
+
+        let parent = NSMenuItem(title: "Finder 工具栏", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+
+        if plugins.isEmpty {
+            let empty = NSMenuItem(title: "暂无工具栏插件（元信息 entries 含 toolbar）", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            submenu.addItem(empty)
+        }
+
+        for plugin in plugins {
+            let title = plugin.metadata.title ?? plugin.id
+            let button = buttons.first { $0.pluginID == plugin.id }
+
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            // 勾选态表示已生成按钮
+            item.state = button != nil ? .on : .off
+            item.image = PluginIconLoader.menuIcon(for: plugin)
+
+            let detail = NSMenu()
+            if !plugin.metadata.enabled {
+                addInfoItem(to: detail, "状态", "已停用，点击按钮不会执行")
+            }
+            if let button = button {
+                let reveal = NSMenuItem(title: "在 Finder 中显示按钮", action: #selector(revealToolbarButton(_:)), keyEquivalent: "")
+                reveal.target = self
+                reveal.representedObject = button.url
+                detail.addItem(reveal)
+
+                let regenerate = NSMenuItem(title: "重新生成按钮", action: #selector(generateToolbarButton(_:)), keyEquivalent: "")
+                regenerate.target = self
+                regenerate.representedObject = plugin
+                detail.addItem(regenerate)
+
+                let remove = NSMenuItem(title: "移除按钮", action: #selector(removeToolbarButton(_:)), keyEquivalent: "")
+                remove.target = self
+                remove.representedObject = plugin
+                detail.addItem(remove)
+            } else {
+                let generate = NSMenuItem(title: "生成按钮…", action: #selector(generateToolbarButton(_:)), keyEquivalent: "")
+                generate.target = self
+                generate.representedObject = plugin
+                detail.addItem(generate)
+            }
+
+            item.submenu = detail
+            submenu.addItem(item)
+        }
+
+        submenu.addItem(.separator())
+        submenu.addItem(actionItem(title: "打开按钮所在目录", action: #selector(openToolbarButtonDirectory)))
+
+        parent.submenu = submenu
+        return parent
+    }
+
+    /// 生成（或重新生成）按钮；首次生成时在 Finder 中选中它并提示拖入工具栏
+    @objc private func generateToolbarButton(_ sender: NSMenuItem) {
+        guard let plugin = sender.representedObject as? PluginService.InstalledPlugin else { return }
+
+        let isNew = ToolbarButtonManager.shared.button(for: plugin.id) == nil
+        let title = plugin.metadata.title ?? plugin.id
+
+        ToolbarButtonManager.shared.generateInBackground(plugin: plugin) { [weak self] result in
+            switch result {
+            case .failure(let message):
+                NSLog("生成工具栏按钮失败 plugin=\(plugin.id): \(message)")
+                UserNotifier.notify(title: "FinderWand", body: "⚠️ 生成工具栏按钮「\(title)」失败：\(message)")
+
+            case .success(let url):
+                if isNew {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                    self?.showToolbarGuide(title: title)
+                } else {
+                    UserNotifier.notify(title: "FinderWand", body: "✅ 已重新生成工具栏按钮「\(title)」")
+                }
+            }
+        }
+    }
+
+    /// 首次生成后的拖入指引
+    private func showToolbarGuide(title: String) {
+        let alert = NSAlert()
+        alert.messageText = "已生成工具栏按钮「\(title)」"
+        alert.informativeText = """
+        已在 Finder 中选中该按钮，按住 ⌘（Command）把它拖到任意 Finder 窗口的工具栏上即可。
+
+        • 插件只有一个菜单项时，点击按钮直接执行；有多个时弹出菜单。
+        • 第一次点击时，系统会询问是否允许 FinderWand 控制「访达」，请选择「允许」，用于读取当前窗口的路径与选中项。
+        • 移除：按住 ⌘ 把按钮拖出工具栏。
+        """
+        alert.addButton(withTitle: "好")
+
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func revealToolbarButton(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// 移除按钮（移到废纸篓）；已拖到工具栏上的图标需手动拖掉
+    @objc private func removeToolbarButton(_ sender: NSMenuItem) {
+        guard let plugin = sender.representedObject as? PluginService.InstalledPlugin else { return }
+
+        let title = plugin.metadata.title ?? plugin.id
+        if ToolbarButtonManager.shared.remove(pluginID: plugin.id) {
+            UserNotifier.notify(title: "FinderWand",
+                                body: "🗑️ 已移除工具栏按钮「\(title)」，工具栏上的图标请按住 ⌘ 拖出")
+        } else {
+            UserNotifier.notify(title: "FinderWand", body: "⚠️ 移除工具栏按钮「\(title)」失败")
+        }
+    }
+
+    @objc private func openToolbarButtonDirectory() {
+        let directory = ToolbarButtonManager.shared.directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(directory)
     }
 }
 

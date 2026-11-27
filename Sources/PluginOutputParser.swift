@@ -20,9 +20,26 @@ enum TerminalChoice: Equatable {
     }
 }
 
+/// 在终端运行时与 Finder 窗口分屏的方向（`split=` 参数，需配合 `terminal=`）
+enum SplitDirection: String, Equatable {
+    /// 竖直方向（上下分屏）：Finder 在上、终端在下，`split=true` / `split=vertical`
+    case vertical
+    /// 水平方向（左右分屏）：Finder 在左、终端在右，`split=horizontal`
+    case horizontal
+
+    /// 解析 `split=` 的值；不识别的值（含 `false`）视为不分屏
+    init?(parameter: String?) {
+        switch parameter?.lowercased() {
+        case "true", "vertical": self = .vertical
+        case "horizontal": self = .horizontal
+        default: return nil
+        }
+    }
+}
+
 /// 点击执行的命令
 struct BashCommand {
-    /// 可执行文件路径
+    /// 可执行文件路径；为空表示只打开终端并 cd 到当前目录（仅 `terminal=` 时出现）
     let path: String
     /// 顺序参数（param0..paramN）
     let args: [String]
@@ -30,6 +47,8 @@ struct BashCommand {
     let terminal: TerminalChoice?
     /// 后台执行失败（退出码非 0）时是否发系统通知；`notify=false` 关闭
     let notifyOnFailure: Bool
+    /// 在终端运行时与 Finder 窗口分屏的方向；nil 表示不分屏，后台执行时忽略
+    var split: SplitDirection? = nil
 }
 
 /// 菜单项动作
@@ -78,7 +97,10 @@ final class MenuNode {
 ///       - `bash=<可执行路径>`（或 `shell=`）与 `param0..paramN=<arg>` 表示点击执行的命令与参数。
 ///       - `terminal=true` 表示在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置；
 ///         `terminal=iterm` / `terminal=terminal` 固定用 iTerm / 系统「终端」。默认后台静默执行。
+///         只写 `terminal=`、不写 `bash=` 时，只打开终端并 cd 到当前目录。
 ///       - `notify=false` 表示后台执行失败时不发系统通知（默认退出码非 0 时通知）。
+///       - `split=true|vertical|horizontal` 配合 `terminal=`：在新终端窗口运行，并与 Finder 窗口按方向等分屏幕
+///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）。
 ///       - `href=<url>` 表示点击打开链接。
 ///       - `disabled=true` 表示不可点击（置灰）。
 ///       - `sfimage=<SF Symbol 名>` 为菜单项加图标（图标会按当前深浅色着色）。
@@ -144,7 +166,15 @@ enum PluginOutputParser {
             node.action = .bash(BashCommand(path: bash,
                                             args: collectPositionalParams(params),
                                             terminal: TerminalChoice(parameter: params["terminal"]),
-                                            notifyOnFailure: params["notify"] != "false"))
+                                            notifyOnFailure: params["notify"] != "false",
+                                            split: SplitDirection(parameter: params["split"])))
+        } else if let terminal = TerminalChoice(parameter: params["terminal"]) {
+            // 只有 terminal=、没有 bash=：打开终端并 cd 到当前目录，不执行命令
+            node.action = .bash(BashCommand(path: "",
+                                            args: [],
+                                            terminal: terminal,
+                                            notifyOnFailure: params["notify"] != "false",
+                                            split: SplitDirection(parameter: params["split"])))
         }
 
         return node

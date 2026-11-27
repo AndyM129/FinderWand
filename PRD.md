@@ -67,7 +67,7 @@
 
 - 在 `main.sh` 头部（紧跟 shebang）以注释块声明元信息，供分享、安装、管理时的信息显示与校验。
 - 因为是注释，脚本执行时会被 shell 跳过，不影响执行效率。
-- 字段：`schema`、`id`、`title`、`description`、`iconUrl`、`previewUrl`、`tags`、`version`、`author`、`authorUrl`、`minAppVersion`、`enabled`。
+- 字段：`schema`、`id`、`title`、`description`、`iconUrl`、`previewUrl`、`tags`、`version`、`author`、`authorUrl`、`minAppVersion`、`enabled`、`timeout`、`entries`、`toolbarIcon`。
 - 图片字段 `iconUrl`、`previewUrl` 同时支持网络图（`http(s)://`）与插件文件夹内相对图。
 
 ## 2.3、启用开关
@@ -88,6 +88,21 @@
   - 备份后安装:先将现有插件文件夹压缩为 `<id>-bak<时间戳>.zip`(与插件同级放在插件目录根下),再整体替换为新版本。
   - 覆盖安装:用新内容的同名文件覆盖现有,现有的其它文件保持不动(overlay 合并)。
 - 结果以系统通知反馈,并刷新「已安装插件」列表。
+
+## 2.5、Finder 工具栏按钮
+
+- 插件用元信息 `entries` 声明使用方式：「Finder 右键菜单」`contextMenu`（缺省）、「Finder 工具栏」`toolbar`，可多选；只声明 `toolbar` 的插件不出现在右键菜单。
+- 一个工具栏插件对应一个工具栏按钮，可有多个。插件只有一个一级菜单项时，点击直接执行；有多个时弹出下拉菜单，支持多级子菜单。
+- 菜单栏「Finder 工具栏」子菜单列出工具栏插件，可生成、重新生成、移除按钮；生成后在 Finder 中选中按钮，用户按住 ⌘ 拖到工具栏。
+- 按钮图标用元信息 `toolbarIcon` 单独配置（插件文件夹内图片或 SF Symbol），按模板图片渲染，随明暗模式切换。
+- 插件运行时可通过 `FW_ENTRY` 区分触发方式（`contextMenu` / `toolbar`）。
+- 第一次点击时系统会请求「自动化」授权以控制「访达」（读取当前窗口路径与选中项），这是自动化授权，不是文件夹权限。
+
+## 2.6、终端分屏
+
+- 输出协议新增 `split=`，配合 `terminal=`：打开指定终端（系统终端或 iTerm），cd 到当前 Finder 目录，并与 Finder 窗口等分该窗口所在屏幕。
+- 分屏方向：竖直方向（上下分屏，Finder 在上，缺省，`split=true` / `split=vertical`）、水平方向（左右分屏，Finder 在左，`split=horizontal`）。
+- `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录。
 
 # 3、其它已明确的产品要求（补充）
 

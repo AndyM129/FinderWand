@@ -39,7 +39,9 @@
 ## 2.5、插件协议（xbar 精简子集，现状）
 
 - 每行一个菜单项；前导 `--` 对表示层级；纯 `-`（>=3）为分隔线；`标题 | key=value`。
-- 支持参数：`bash=` / `paramN=`、`terminal=true|iterm|terminal`、`notify=false`、`href=`、`disabled=true`、`sfimage=`、`image=`。
+- 支持参数：`bash=` / `paramN=`、`terminal=true|iterm|terminal`、`split=true|vertical|horizontal`、`notify=false`、`href=`、`disabled=true`、`sfimage=`、`image=`。
+- `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录；`split=` 配合 `terminal=` 使用，见第 5 节。
+- 脚本运行时的环境变量：`FW_CURRENT_DIR`、`FW_SELECTED_PATHS`、`FW_PLUGIN_DIR`、`FW_ENTRY`（`contextMenu` / `toolbar`，触发方式）。
 - `image=`：插件文件夹内的相对路径（拒绝 `..` 与绝对路径），或 base64 图片数据（兼容 xbar）。扩展在沙箱里读不到插件目录，由主 App 缩放为 16pt（2x 像素）PNG、base64 传给扩展，按「文件夹 + 取值 + mtime」缓存；原样显示不着色，与 `sfimage=` 同时给出时用 `image=`。
 - 脚本不输出任何行即不显示，可用于条件显示/隐藏。
 
@@ -119,6 +121,8 @@ echo "Git 助手 | sfimage=arrow.triangle.branch"
 | minAppVersion | 最低 App 版本 | 安装时语义化比较，低于则拒绝安装 |
 | enabled | 启用开关 | `true` / `false`，缺省视为启用 |
 | timeout | 构建右键菜单时的超时（秒） | 缺省 1.5；取值限制在 0.1 ~ 2.0，上限受扩展整体等待 2.5s 约束 |
+| entries | 使用方式 | 内联数组，取值 `contextMenu`（Finder 右键菜单，缺省）、`toolbar`（Finder 工具栏按钮），可多选；不认识的取值忽略，全不认识时按缺省 |
+| toolbarIcon | 工具栏按钮图标 | 插件文件夹内的相对图片，或 `sf:<SF Symbol 名>`；按模板图片渲染（只取形状、按明暗模式着色），缺省为 `wand.and.stars` |
 
 ## 3.6、enabled 语义
 
@@ -220,7 +224,35 @@ echo "Git 助手 | sfimage=arrow.triangle.branch"
 - 三种来源产出的暂存目录一致，之后复用同一套「全新安装 / 备份后整体替换 / 覆盖安装」写入与冲突处理逻辑（4.4）。
 - 粘贴支持：菜单栏 App 无主菜单，`NSAlert` 内普通 `NSTextField` 收不到 Cmd+V，改用 `EditableTextField`(重写 `performKeyEquivalent` 派发剪切/复制/粘贴/全选)。
 
-# 5、文档维护约定
+# 5、Finder 工具栏按钮与终端分屏（2026-11-27 定稿）
+
+## 5.1、为什么不用 Finder Sync 的工具栏项
+
+Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个按钮，点击只能弹出菜单（`FIMenuKind.toolbarItemMenu`），不能直接执行，满足不了「一个插件一个按钮、只有一项时点了就执行」。因此改为给每个插件生成一个极小的启动器 App，由用户按住 ⌘ 拖到 Finder 工具栏。
+
+## 5.2、启动器
+
+- 工程 target `FinderWandToolbarLauncher`（`ToolbarLauncher/main.swift`），作为模板放在宿主 `Contents/Resources/`，`LSBackgroundOnly`：不进 Dock、不被激活。
+- 生成按钮（`ToolbarButtonManager`）：复制模板到 `~/Applications/<宿主名> Toolbar/<插件标题>.app`，改写 Info.plist（BundleID `<宿主 BundleID>.toolbar.<插件 id>`、显示名、`FWHostBundleID`、`FWToolbarPluginID`、签名串 `FWToolbarSignature`），写入图标后 ad-hoc 重签名。开发版与正式版目录分开。
+- 点击：启动器发分布式通知 `<宿主 BundleID>.toolbar`（object 为插件 id）后退出；宿主未运行时带 `-FWToolbarPluginID <id>` 拉起宿主。不用 URL Scheme，避免网页通过链接触发本机插件。
+- 同步：宿主启动、安装或卸载插件、系统切换明暗模式时，删除失效按钮（插件已卸载或不再声明 `toolbar`，移到废纸篓），签名串变化（标题、图标、明暗模式、宿主版本、模板）时原地重新生成，已拖到工具栏的按钮路径不变、继续有效。
+- 图标：按模板图片处理，只用图形的不透明度，深色模式着浅灰、浅色模式着深灰，写成多尺寸 icns。Finder 工具栏里的 App 图标不会自动随外观反色，因此由宿主在切换外观时重绘。
+
+## 5.3、点击后的处理（`ToolbarActionHandler`）
+
+1. 用 AppleScript 读 Finder 最前窗口的目录与选中项（没有目录时取桌面），首次需要「自动化」授权控制「访达」。
+2. 以 `FW_ENTRY=toolbar` 运行插件，超时 5s（不在右键菜单的 2.5s 等待链路上）。
+3. 按输出决定（`ToolbarResolution`）：只有一个一级项（分隔线不计）且可执行时直接执行；唯一一级项带子菜单时直接弹出其子菜单；其余弹出整份菜单，支持多级子菜单。
+4. 弹菜单：菜单栏 App 没有窗口，`popUp(in: nil)` 的菜单会被立即关闭。做法是等启动器退出、激活宿主，在鼠标处放一个透明面板作为宿主视图再弹出；未选择时把焦点还给 Finder。
+
+## 5.4、终端分屏（`split=`）
+
+- 取值 `true` / `vertical` 上下分屏（Finder 在上），`horizontal` 左右分屏（Finder 在左）；需配合 `terminal=`，系统终端与 iTerm 都支持，右键菜单与工具栏都可用。
+- 做法沿用 OpenIn 插件 `split_with_iterm`：按目录找到触发操作的 Finder 窗口（找不到再新开），按其中心点所在屏幕的可用区域（`visibleFrame`，排除菜单栏与 Dock）计算两块区域；终端新开窗口执行命令后反复设置尺寸直到接近目标（终端按字符网格取整，会话初始化后还会调整一次）。
+- 命令行改由 osascript 参数传入（`on run argv`），不再拼接 AppleScript 字符串字面量。
+- 分屏失败（多为自动化授权被拒）时发系统通知，`notify=false` 关闭。
+
+# 6、文档维护约定
 
 - 本文档随设计演进持续更新；每次重要设计决策落定后，同步更新对应章节，并在 `Plans & Progress.md` 记录进展。
 - 与实现产生偏差时，以本文档的最新结论为准，并及时回写差异。

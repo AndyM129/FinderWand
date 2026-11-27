@@ -80,6 +80,39 @@ final class PluginOutputParserTests: XCTestCase {
         XCTAssertEqual(commands.map(\.notifyOnFailure), [true, true, false])
     }
 
+    func testSplitDirection() {
+        let nodes = PluginOutputParser.parse("""
+        A | bash=/usr/bin/true terminal=true split=true
+        B | bash=/usr/bin/true terminal=true split=Vertical
+        C | bash=/usr/bin/true terminal=iterm split=horizontal
+        D | bash=/usr/bin/true terminal=true split=false
+        E | bash=/usr/bin/true terminal=true
+        """)
+
+        let commands: [BashCommand] = nodes.compactMap {
+            if case let .bash(command)? = $0.action { return command }
+            return nil
+        }
+
+        XCTAssertEqual(commands.map(\.split), [.vertical, .vertical, .horizontal, nil, nil])
+    }
+
+    func testTerminalWithoutBashOnlyChangesDirectory() {
+        let nodes = PluginOutputParser.parse("""
+        在终端打开 | terminal=iterm split=horizontal
+        无动作 | split=true
+        """)
+
+        guard case let .bash(command)? = nodes[0].action else {
+            return XCTFail("只有 terminal= 时应解析为打开终端")
+        }
+
+        XCTAssertEqual(command.path, "")
+        XCTAssertEqual(command.terminal, .iterm)
+        XCTAssertEqual(command.split, .horizontal)
+        XCTAssertNil(nodes[1].action)
+    }
+
     func testHrefDisabledAndIcons() {
         let nodes = PluginOutputParser.parse("""
         链接 | href=https://example.com sfimage=link

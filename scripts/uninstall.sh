@@ -97,6 +97,10 @@ for id in $ALL_IDS; do
   targets+=( "$HOME/Library/Group Containers/"*"$id"*(N) )
 done
 
+# 生成的 Finder 工具栏按钮（已拖到工具栏上的图标需手动按住 ⌘ 拖出）
+targets+=( "$HOME/Applications/FinderWand Toolbar"(N) )
+targets+=( "$HOME/Applications/FinderWand-Dev Toolbar"(N) )
+
 # 插件目录（可选）
 if (( PURGE_CONFIG )); then
   targets+=( "$HOME/.config/FinderWand"(N) )
