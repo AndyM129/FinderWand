@@ -412,10 +412,15 @@
 
 ## 3.3、运行日志按天保存（状态：待开发；2026-12-16 定稿）
 
-- 决策（2026-12-16 用户）：日志改为按天保存，默认最多保留 7 天；取代现有 `run.log` 单文件 + 超过 1MB 轮转为 `run.log.1` 的机制。沿用「日志不脱敏」的既有决定，但需控制单日体积。
-- 拟落地形态：App 配置目录内 `logs/run-YYYY-MM-DD.log`，按本地日历日切分；App 启动时与写入时清理超过保留期的文件。v2 起改为结构化 JSONL，每行一个事件（含 `ts`/`phase`/`pluginId`/`menuKind`/`target`/`selectedCount`/`action`/`status`/`output`/`summary`），既便于排查也承载上下文契约的实证数据。
-- 体积策略（2026-12-16 建议值，待开发时定案）：单条 `output` 截断（头尾保留 + 省略标记）；**单日上限 5 MiB**，按 1 MiB 分段（首段 `run-YYYY-MM-DD.log`，后续 `.1.log`、`.2.log`…），即单日最多 5 段；达到段数上限后停止新建段、累计丢弃计数并周期性写一条汇总，不做环形覆盖、不删当日旧段；按天保留 7 天，过期删除整天的所有分段。全部判定/切段/清理在现有串行 `logQueue` 内完成。
-- **后续待办**：支持用户自定义保留天数与单日上限（如 `settings.json` 增加 `logRetentionDays` / `logMaxBytesPerDay`），本轮只登记、不开发。
+- 决策（2026-12-16 用户）：日志改为按天保存，默认最多保留 7 天；取代现有 `run.log` 单文件 + 超过 1MB 轮转为 `run.log.1` 的机制。沿用「日志不脱敏」的既有决定。
+- **结构化 JSONL 定义**：每行是一个完整 JSON 对象（newline-delimited JSON），整个文件不是单个 JSON 文档、不加数组包裹与逗号；append-only 单行写入，崩溃最多损坏最后一行，且分段边界天然落在行边界上。每行含 `ts`/`phase`/`pluginId`/`requestId`/`context`（含 `menuKind`/`target`/`selected` 原值）/`action`/`status`/`output`/`truncated`/`summary`，既便于排查也承载上下文契约的实证数据。
+- **体积策略（2026-12-16 用户修订定稿）**：只限制**单文件**，**不设单日上限**——日志用于追查问题，可追溯期内必须完整；取消此前「单日 5 MiB 上限、超限停止记录并累计丢弃计数」的建议。
+  - 单条 `output` 截断到 16 KiB（头尾各留约 6 KiB + 省略标记），并置 `truncated=true`；这是防单条撑爆的硬约束。
+  - 分段大小 1 MiB；写入前判断「当前段 + 本条 > 1 MiB」即切到下一段，绝不覆盖、绝不删当天已有段。
+  - 命名统一带零填充序号：`logs/run-YYYY-MM-DD.001.jsonl`、`.002`、`.003`…（首段也带 `.001`）。相比 `-1`/`-2` 示意，字典序即时间序，`cat run-2026-12-16.*.jsonl` 可直接按序拼接；3 位序号覆盖单日约 1 GiB，足够。按本地日历日切分，跨天新建当天 `.001`。
+  - 唯一的总体积约束是**保留期**：按天保留 7 天，删除第 8 天及更早那一整天的全部分段；不因体积大而提前删当天日志。极端异常（单日段数超阈值）只发一次系统通知告警，不丢日志。
+  - 全部判定/切段/清理在现有串行 `logQueue` 内完成，避免并发动作同时切段的竞态。
+- **后续待办**：支持用户自定义保留天数与单文件大小（如 `settings.json` 增加 `logRetentionDays` / `logSegmentBytes`），本轮只登记、不开发。
 - 影响面：`PluginService.appendRunLog` 与 `logRotationSize`、`AppInfo.logFileURL`、`failureNode` / `notifyActionFailure` 的日志入口、`scripts/uninstall.sh --purge-config`、`README` 4.3、`DESIGN` 2.3。
 
 ## 3.4、v2.0.0 发版与插件生态迁移（状态：待办；2026-12-16 登记）
