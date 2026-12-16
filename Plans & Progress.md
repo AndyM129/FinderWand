@@ -402,7 +402,22 @@
 - 不采用：全局 `CGEventTap` / 辅助功能监听（需辅助功能授权、常驻监听、AX 遍历定位点中的工具栏项，脆弱且与轻量定位冲突）；「两个按钮分别执行 / 弹菜单」零开发，但要写成两个插件。
 - 决策（2026-12-16）：记入待办，后续单独推进调研与开发；本轮不开发、不做实证。
 
-## 3.2、待决策
+## 3.2、右键菜单上下文参数契约重构（状态：调研完成，待开发；2026-12-16 登记）
+
+- 背景：现有契约只向插件传「当前目录 + 选中项」扁平视图。扩展侧 `menuKind` 与 `targetedURL()` 原始值在「扩展 → IPC → 主 App → 脚本」链路中被丢弃；`FW_ENTRY` 无法区分构建期与动作期；`FW_SELECTED_PATHS` 以换行拼接、多路径有损；终端动作下 `FW_PLUGIN_DIR` 由 `bash=` 命令路径推导（如 `/bin/ls` 得到 `/bin`），语义漂移。因此「空白处 / 选中项 / 边栏显示不同菜单」「点中目标与选中项分离」「按插件或宿主版本分支」等需求无法实现。
+- 设计前提（2026-12-16 用户确认）：App 与插件仅本人使用，**不要求兼容现有插件**，优先考虑合理性与最佳实践；现有插件后续随契约改造。仍属硬约束的是：`FW_` 前缀、构建期 2.5s / 单脚本 1.5s 时限、扩展沙箱只采集不富化、日志体积控制。
+- 契约 v2 方向：宿主写一份结构化上下文文件，以 `FW_CONTEXT_FILE` 传路径；高频标量仍用环境变量但标注为「便利视图」，结构化信息以 JSON 为准。参数分「强保证」（`FW_MENU_KIND`、`FW_TARGET_PATH`、选中项数组、`FW_PHASE`）与「尽力而为」（窗口目录、外观、文件属性），插件只对强保证项做关键分支。
+- 开发前实证门槛（Finder 分栏模式三个 case，2026-12-16 提出）：`contextualMenuForContainer` 下 `targetedURL()` 是否返回被点目录还是 nil；空白处右键是否保留既有选中；右键点击未选中项时 `selectedItemURLs()` 是收敛为该项还是保持多选。三项决定「窗口目录」参数能否给出、以及 `FW_TARGET_PATH` 与选中项的关系。
+- 预估改动：扩展 `menu(for:)` 与 request JSON、`Shared/FWIPC.swift`、`PluginService` 上下文结构体、`TerminalLaunchScript`、`PluginOutputParser`、内置模板、现有插件、断言测试与 `README` 5.4 / `DESIGN` 2.3、2.5。
+
+## 3.3、运行日志按天保存（状态：待开发；2026-12-16 定稿）
+
+- 决策（2026-12-16 用户）：日志改为按天保存，默认最多保留 7 天；取代现有 `run.log` 单文件 + 超过 1MB 轮转为 `run.log.1` 的机制。沿用「日志不脱敏」的既有决定，但需控制单日体积。
+- 拟落地形态：App 配置目录内 `logs/run-YYYY-MM-DD.log`，按本地日历日切分；App 启动时与写入时清理超过保留期的文件。
+- **后续待办**：支持用户自定义保留天数（如 `settings.json` 增加 `logRetentionDays`），本轮只登记、不开发。
+- 影响面：`PluginService.appendRunLog` 与 `logRotationSize`、`AppInfo.logFileURL`、`failureNode` / `notifyActionFailure` 的日志入口、`scripts/uninstall.sh --purge-config`、`README` 4.3、`DESIGN` 2.3。
+
+## 3.4、待决策
 
 - 暂无（Finder 右键菜单方案、自动更新组件选型均已确定）。
 
