@@ -286,18 +286,18 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 | 层 | 字段（JSON 内 camelCase） | 定义与来源 |
 | --- | --- | --- |
 | 强保证 | `menuKind` | `items` / `container` / `sidebar` / `toolbarItemMenu`（来自 `FIMenuKind`）；`toolbar` 是自研启动器入口的独立语义 |
-| 强保证 | `target` | 被 Control-click 项目的 URL 字符串，**可为 null**（空白处无被点项目） |
+| 强保证 | `target` | Finder 为该菜单提供的**目录级** URL（`FIFinderSyncController.targetedURL()` 原值透传），**可为 null**（类型上保留，Apple 未作保证）。**不是被 Control-click 的项目**：`items` 菜单下它是所选项目所在的容器目录，被点项目由 `selected` 给出；真机实证 14/14 非 null 且均为目录（见 6.5），插件不得把它当作被点项使用 |
 | 强保证 | `phase` | `build`（构建菜单）/ `action`（执行命令） |
 | 强保证 | `selected` | 结构化路径数组，无损编码；取代 `FW_SELECTED_PATHS` 的换行拼接 |
 | 强保证 | `entry` | `contextMenu` / `toolbar`，沿用 `FW_ENTRY` |
 | 强保证 | `requestId` | 单次构建请求或动作执行的标识，沿用 IPC request 的 `id` |
-| 派生（强保证） | `targetDir` / `targetIsDirectory` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` | 由 `target` 与 `selected` 派生，O(1)；`target` 为目录取自身，否则取父目录 |
+| 派生（强保证） | `targetDir` / `targetIsDirectory` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` | 由 `target` 与 `selected` 派生，O(1)；`target` 为目录取自身，否则取父目录。实证右键链路 `target` 恒为目录，故 `targetDir == target`、`targetIsDirectory=true`（14/14） |
 | 元信息 | `plugin.id` / `plugin.version` / `plugin.dir`、`app.version` / `app.channel` / `app.configDir` / `app.pluginsDir` / `app.logPath` | 来自 `PluginMetadata`、`AppInfo`、`AppSettings`，零采集成本 |
-| 尽力而为 | `windowDir` | 最前 Finder 窗口目录（AppleScript `target of Finder window 1`），**不保证是右键所在窗口**，不得用于关键分支 |
+| 尽力而为 | `windowDir` | 最前 Finder 窗口目录（AppleScript `target of Finder window 1`），**不保证是右键所在窗口**，不得用于关键分支。右键链路扩展侧不采集，实证 14/14 为 null；仅工具栏 AppleScript 链路有值 |
 | 尽力而为 | `appearance` | `light` / `dark`，扩展侧已读 `AppleInterfaceStyle`，主 App 透传；SwiftBar 有 `OS_APPEARANCE` 先例 |
 | 尽力而为 | `items[]` 的 `isDirectory` / `extension` / `size` / `uti` / `tags` | 主 App 用 `URLResourceValues` 富化，失败静默省略该字段 |
 
-- `cwd` 规则：优先 `targetDir`，其次 `windowDir`，都没有时取用户 Home，并把实际来源写入 `cwdSource`。**不允许出现空串 cwd**——现状 `currentDirectoryPath()` 在 `targetedURL()` 为 nil 时返回空串，导致插件 `dir="${FW_CURRENT_DIR:-$1}"` 兜底失效。
+- `cwd` 规则：优先 `targetDir`，其次 `windowDir`，都没有时取用户 Home，并把实际来源写入 `cwdSource`。**不允许出现空串 cwd**——现状 `currentDirectoryPath()` 在 `targetedURL()` 为 nil 时返回空串，导致插件 `dir="${FW_CURRENT_DIR:-$1}"` 兜底失效。实证右键链路 `cwdSource` 14/14 为 `targetDir`（即实际兜底链为 `targetDir → home`），工具栏链路 2/2 为 `windowDir`。
 - 工具栏入口与右键不同源：工具栏由自研启动器 `.app` 承载，上下文来自 AppleScript 读 Finder 最前窗口；其 `menuKind` 记为 `toolbarItemMenu` 仅在扩展侧工具栏项触发时成立，启动器触发时应标为 `toolbar` 的独立语义并置 `windowDir`，不假设与右键链路等价。
 
 ## 6.3、脚本可见形式（契约 v2）
@@ -314,10 +314,10 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
   "requestId": "9F3A…",
   "phase": "build",
   "entry": "contextMenu",
-  "menuKind": "container",
-  "target": "/Users/andy/A/B.txt",
+  "menuKind": "items",
+  "target": "/Users/andy/A",
   "targetDir": "/Users/andy/A",
-  "targetIsDirectory": false,
+  "targetIsDirectory": true,
   "selected": ["/Users/andy/A/B.txt"],
   "selectedCount": 1,
   "firstPath": "/Users/andy/A/B.txt",
@@ -352,22 +352,28 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - 判据（"任意路径"按同一 Finder 窗口内任意位置 / 任意列理解）：
 
-| Case | `menuKind` | `target` | `selected` | v2 能否给出正确语义 |
+| Case | `menuKind` | `target` | `selected` | 实证结论（2026-12-16，14 次右键） |
 | --- | --- | --- | --- | --- |
-| 1 显示 A、无选中、空白右键 | `container`（强保证） | 可能 null | 空（强保证） | 语义项正确；目录由 `targetDir` / `cwd` 兜底规则给出，不为空 |
-| 2 显示 A、选中 B（多）、空白右键 | `container`（强保证） | 可能 null 或 A / 该列目录 | 保留与否**待实证** | 语义项正确；目录与选中项关系待实证 |
-| 3 显示 A、选中 B、在 C 上右键 | `items`（点边栏则 `sidebar`） | **C（强保证）** | 收敛为 `[C]` 还是保持多选并含 C，**待实证** | `target` 正确，是相对扁平视图的核心增量 |
+| 1 显示 A、无选中、空白右键 | `container` | **A，非 null** | `[]` | 命中一次（11:11:06Z）：`target=A`、`cwd=A`、`cwdSource=targetDir`，目录不为空 |
+| 2 显示 A、选中 B（多）、空白右键 | `container` | **A，8/8 非 null** | `[]`（1 次）或 `[A]`（7 次） | 未观察到既有文件多选被保留；`[A]` 是分栏模式父列高亮的当前文件夹。严格版「选中多文件后空白右键」尚无记录，需补做 |
+| 3 显示 A、选中 B、在 C 上右键 | `items`（点边栏则 `sidebar`） | **A（容器目录），不是 C** | 含 C，实测 1 / 3 / 4 项无损保留 | 6 次 `items` 中 3 次 `target` 不在 `selected`（如 `target=~/.config/CalendarTasks`、`selected=[config.json, crashes, feedback]`），**否定「`target` = 被点项」的原假设**；被点项目由 `selected` 给出。「选中 B 后在未选中 C 上右键是否收敛」尚无记录 |
 
-- 三项待实证：`contextualMenuForContainer` 下 `targetedURL()` 返回被点目录还是 nil；空白处右键是否保留既有选中；右键点击未选中项时 `selectedItemURLs()` 是收敛为该项还是保持多选。**Apple 文档未规定**这三处行为，不得靠推断写进契约。
-- 实证方式（正式能力，非一次性诊断代码）：v2 结构化日志把每次 build 请求的 `menuKind` / `target` / `selected` 原值作为 `context` 对象长期写入；上线后按三个 case 各右键一次，读日志定案，结论回写 6.2 的层级定义与 `Plans & Progress.md` 3.2 的实证门槛。
+- 三项实证结论（来源 `~/.config/FinderWand/logs/run-2026-12-16.001.jsonl` 的 14 条请求级 `event=build`，读 `context` 原值，未用推断补写）：
+  1. `contextualMenuForContainer` 下 `targetedURL()` **返回被点目录，8/8 非 null**，且 `targetIsDirectory=true`；目录由 `targetDir` / `cwd` 稳定给出（14/14 `cwdSource=targetDir`）。
+  2. 已观察的 8 次 `container` 场景中，`selectedItemURLs()` **未出现既有文件多选**：观察值仅 `[]` 与 `[当前目录自身]`；后者是分栏模式父列高亮的文件夹。契约按「`container` 下 `selected` 不代表既有选中集合」处理，严格版仍见「仍需补做的实证①」。
+  3. `items` 下 `selected` 无损承载选中项（实测 1 / 3 / 4 项），被右键点中的项目一定在其中，而 `target` 恒为容器目录。**`FW_TARGET_PATH` 与选中项的关系定为：target 是目录上下文，选中项以 `selected` / `FW_FIRST_PATH` 为准**。`windowDir` 右键链路 14/14 为 null，印证 6.2 的尽力而为分层。
+- 校准：v2 相对扁平视图的核心增量是「`menuKind` / `phase` / `entry` 语义分层 + `selected` 无损数组 + 动作期重采样」，**不是「`target` = 被点项」**；6.2 的 `target` 定义与 6.3 的 JSON 示例已按实证改准。
+- 仍需补做的实证：① 选中多个文件后在空白处右键（Case 2 严格版）；② 选中 B 后在未选中项 C 上右键（Case 3 收敛版）；③ 右键菜单项点击的动作期 `contextAgeMs` / `contextFallback`（当前 `event=action` 为 0 条）。
+- 实证方式（正式能力，非一次性诊断代码）：v2 结构化日志把每次 build 请求的 `menuKind` / `target` / `selected` 原值作为 `context` 对象长期写入；按三个 case 各右键一次即可读日志定案（2026-12-16 已执行），结论回写 6.2 的层级定义与 `Plans & Progress.md` 3.2 的实证门槛。
 - `windowDir` 因 AppleScript 取「最前窗口」而非「右键窗口」、且 `beginObservingDirectoryAtURL` 不与具体窗口绑定，永久定为尽力而为；契约以 `target` 派生的 `targetDir` 为主，不以窗口目录承载关键分支。
-- 实证操作（正式能力，T7 已备好查询；**结论仍待真机操作后回写本表与 6.2 层级定义**）：安装/启动 v2 开发版宿主并在 Finder 分栏模式下分别执行三个 case 各右键一次，然后按 `requestId` 逐个读日志原值：
+- 实证记录（正式能力，2026-12-16 19:11~19:28 已执行；**结论已回写本表、6.2 层级定义与 `Plans & Progress.md` 3.2**）：v2 开发版宿主（PID 94462）真机运行，正式版 v1.6.0 已退出，共采到 14 条请求级 `event=build`（`container` 8 / `items` 6）、2 条 `event=terminal`；`contexts/` 执行后为空；日志为单文件 `run-2026-12-16.001.jsonl`（16 行、12 KiB，逐行 JSON 均可解析、无控制字符）。按 `requestId` 读日志原值的查询命令：
   ```sh
   LOG=~/.config/FinderWand/logs/run-$(date +%F).001.jsonl
   jq -c 'select(.event == "build" and (.pluginId == null)) | {ts, requestId, menuKind: .context.menuKind, target: .context.target, selected: .context.selected, cwd: .context.cwd, cwdSource: .context.cwdSource}' "$LOG"
   jq -c 'select(.event == "action") | {ts, requestId, contextAgeMs, contextFallback, menuKind: .context.menuKind, target: .context.target, selected: .context.selected}' "$LOG"
   ```
-  判读：Case 1 看 `target` 是 null 还是被点目录、`selected` 是否为空；Case 2 看 `selected` 是否保留既有选中；Case 3 看 `target` 是否为 C、`selected` 是否收敛为 `[C]`。同时用 `contextAgeMs` / `contextFallback` 判断 6.4 的 action 重采样是否稳定可用；若出现 `contextFallback=snapshot`，需评估是否收紧兜底分支。结论以这三组日志原值为准，不用推断补写。
+  工具栏链路（6.4 的 `FWActionContext.toolbar` 分支）已实证通过：2 条 `event=terminal` 均 `phase=action`、`menuKind=toolbar`、`entry=toolbar`、`status=0`、`output=已在iTerm中打开`，`contextAgeMs` 为 570 / 186 ms、`contextFallback` 为 null，`selected` 分别无损携带 1 项与 4 项，`windowDir` 有值且 `cwdSource=windowDir`；说明 AppleScript 采样 → `FW_CONTEXT_FILE` → 终端分屏执行全链路正常。
+  右键菜单项点击的动作期重采样（6.4 的 `FWActionContext.resolve` 分支）**尚无真机数据**：本次 `event=action` 为 0 条，`contextAgeMs` / `contextFallback=snapshot` 未在右键链路被观察到。需展开菜单后点一次具体菜单项，用上面第二条命令验收；若出现 `contextFallback=snapshot`，需评估是否收紧兜底分支。结论一律以日志原值为准，不用推断补写。
 
 ## 6.6、结构化运行日志（JSONL）
 
