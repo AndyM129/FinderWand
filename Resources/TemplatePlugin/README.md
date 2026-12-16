@@ -14,6 +14,7 @@
 
 | 字段 | 说明 |
 | --- | --- |
+| `schema` | **必填 `2`**：契约版本；未声明或为 `1` 的 v1 插件会被宿主明确拒绝并提示升级 |
 | `id` / `title` | 唯一标识与显示标题；标题也是工具栏按钮的文件名 |
 | `description` / `tags` / `version` | 简介、标签（如 `[git, vcs]`）、版本 |
 | `iconUrl` / `previewUrl` | 图标与预览图：插件内相对路径或 `http(s)://` 网络图 |
@@ -30,7 +31,7 @@
 - 每个非空行一项；前导 `--` 对表示层级（无前缀一级、`--` 二级、`----` 三级）；纯 `---` 是分隔线。
 - 标题与参数用 ` | ` 分隔，参数写 `key=value`（值可用双引号包裹）。
 - 常用参数：`bash=` 配合 `param0..paramN=` 后台执行；`terminal=true|iterm|terminal` 在终端执行（可叠加 `split=true|vertical|horizontal` 分屏）；`href=` 打开链接或目录；`disabled=true` 置灰；`notify=false` 失败不通知；`sfimage=` / `image=` 菜单项图标。
-- 不输出任何行即不显示，可用于条件显示；脚本非零退出或超时会发通知并写入 `run.log`。
+- 不输出任何行即不显示，可用于条件显示；脚本非零退出或超时会发通知并写入 `~/.config/FinderWand/logs/` 下的结构化 JSONL 日志。
 
 # 4、两种入口怎么用
 
@@ -56,11 +57,11 @@
 
 # 6、运行环境与调试
 
-- 位置参数：`$1` 当前目录，`$2..` 选中项；无对应目录（如「最近使用」）时取桌面。
-- 环境变量：`FW_CURRENT_DIR`、`FW_SELECTED_PATHS`（每行一个）、`FW_PLUGIN_DIR`（引用自带资源）、`FW_ENTRY`（`contextMenu` / `toolbar`）。
-- 本地看输出：`FW_ENTRY=toolbar ./main.sh ~/Downloads`；语法检查 `bash -n main.sh`。
-- 执行记录：`~/.config/FinderWand/run.log`；元信息是否解析正确看菜单栏「已安装插件」。
-- 完整规范：App 仓库 `README.md` 5.2~5.5、`DESIGN.md`。
+- 结构化上下文：写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里（`schema` / `phase` / `menuKind` / `target` / `selected` / `cwd` / `plugin` / `app` 等字段）。宿主**不注入位置参数**，位置参数留给插件自定义用途；工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空）。
+- `FW_*` 便利视图（缺失或可空时为空串）：`FW_ENTRY`、`FW_PHASE`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_FIRST_PATH`、`FW_SELECTED_COUNT`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `_VERSION` / `_DIR`、`FW_APP_VERSION` / `FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。**不提供有损的多路径环境变量**，多选一律读 JSON 的 `selected` 数组；模板里的 `fw_selected_paths()` 用 `jq -j` 输出 NUL 分隔以保证路径含换行/引号/中文时无损，无 jq 时回退 `python3`。
+- 本地看输出：先 `printf '{"selected":["/tmp/a"]}' > /tmp/ctx.json`，再 `FW_ENTRY=toolbar FW_CONTEXT_FILE=/tmp/ctx.json ./main.sh`；语法检查 `bash -n main.sh`。
+- 执行记录：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`，每行一个 JSON 对象，1 MiB 分段、单条输出 16 KiB 截断、保留 7 天；可用 `jq -c` 逐行查看。元信息是否解析正确看菜单栏「已安装插件」。
+- 完整规范：App 仓库 `README.md` 5.2~5.5、`DESIGN.md` 第 6 节。
 
 # 7、作者
 

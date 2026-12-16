@@ -382,6 +382,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 - 迁移清单：内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改造为读 `FW_CONTEXT_FILE` / `FW_*`；`CHANGELOG.md` 写清 v1.6.0 → v2.0.0 升级提示；`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 同步到 2.0.0。
 - 发版链路不变：`v2.0.0` tag 触发 `.github/workflows/build-release.yml`，正式版版本号取 tag 名。
 - 落地方式（T5）：`PluginMetadata.currentSchema = 2`、`isSchemaSupported`、`schemaRejection(pluginID:)`（纯函数，缺 schema 或 1 → 提示写 `schema: 2` 并改读 `FW_CONTEXT_FILE`；高于 2 → 提示升级宿主）。拒绝面覆盖四处：`buildNodes` 注入「⚠️ <id>（需升级到 v2 契约）」可点击提示项并写 `event=failure` 日志、`ToolbarActionHandler.handleClick` 发可操作通知、`PluginInstaller.validateStaged` 安装时直接拒绝、菜单栏「已安装插件」详情与「Finder 工具栏」列表显示升级提示且不为旧契约插件生成按钮。`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 提前同步到 2.0.0，使开发版宿主与 `minAppVersion: 2.0.0` 的安装校验自洽。
+- 落地方式（T6）：内置 `Resources/TemplatePlugin`、市场仓库 4 个插件（`8c3d0d0`）、本机插件目录 12 个活跃插件统一改为 `schema: 2` + `minAppVersion: 2.0.0` + `version: 2.0.0`。统一改造约定：宿主不注入位置参数，工作目录即 `context.cwd`，故用 `$PWD` 取代 `FW_CURRENT_DIR`；单路径/计数用 `FW_FIRST_PATH` / `FW_SELECTED_COUNT`；多选一律用 `fw_selected_paths()` 从 `FW_CONTEXT_FILE` 读 `selected` 数组——`/usr/bin/jq -j '.selected[]? | . + "\u0000"'` 输出 NUL 分隔，`read -r -d ''` 逐项读取，路径含换行/引号/中文时无损，无 jq 时回退 `/usr/bin/python3`。需要遍历选中项的插件再把 JSON 数组还原为自身内部的 `$@` 约定；`--action` 自调用协议属插件内部约定，不再是宿主契约。
 
 ## 6.8、实现边界与改动清单
 
