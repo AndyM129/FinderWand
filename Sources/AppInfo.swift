@@ -21,9 +21,10 @@ enum AppInfo {
         AppSettings.shared.pluginsDirectory
     }
 
-    /// 运行日志：固定在 App 配置目录，不随插件目录设置漂移
+    /// 运行日志：固定在 App 配置目录的 `logs/`，不随插件目录设置漂移
+    /// 契约 v2 为按天分段的 JSONL，取当日首段供失败提示与通知点击打开
     static var logFileURL: URL {
-        AppSettings.configDirectory.appendingPathComponent("run.log")
+        FWRunLog.currentLogURL
     }
 
     /// 版本号，如 0.1.0

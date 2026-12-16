@@ -99,7 +99,12 @@ final class ToolbarActionHandler: NSObject {
         let builtAt = Date()
         let context = readFinderContext()
         if let error = context.error {
-            service.appendRunLog(summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败", status: -1, output: error)
+            service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败",
+                                                status: -1, output: error,
+                                                level: FWRunLogLevel.error,
+                                                phase: FWIPC.Phase.build,
+                                                pluginId: plugin.id))
             UserNotifier.notify(title: "⚠️ 读取 Finder 当前窗口失败",
                                 body: "请在「系统设置 › 隐私与安全性 › 自动化」中允许 FinderWand 控制「访达」",
                                 openURL: AppInfo.logFileURL)
@@ -122,10 +127,16 @@ final class ToolbarActionHandler: NSObject {
         do {
             scriptContext = try FWContextFile.make(pluginContext)
         } catch {
-            service.appendRunLog(summary: "toolbar plugin=\(plugin.id) 上下文生成失败",
-                                 status: -1, output: error.localizedDescription)
+            service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                summary: "toolbar plugin=\(plugin.id) 上下文生成失败",
+                                                status: -1, output: error.localizedDescription,
+                                                level: FWRunLogLevel.error,
+                                                phase: FWIPC.Phase.build,
+                                                requestId: baseContext.requestId,
+                                                pluginId: plugin.id,
+                                                context: pluginContext))
             UserNotifier.notify(title: "⚠️ 插件「\(name)」上下文生成失败",
-                                body: "点击查看 run.log", openURL: AppInfo.logFileURL)
+                                body: "点击查看运行日志", openURL: AppInfo.logFileURL)
             return
         }
         defer { FWContextFile.remove(scriptContext.fileURL) }
@@ -137,8 +148,15 @@ final class ToolbarActionHandler: NSObject {
         let logURL = AppInfo.logFileURL
         if result.timedOut || result.status != 0 {
             let reason = result.timedOut ? "执行超时" : "执行失败，退出码 \(result.status)"
-            service.appendRunLog(summary: "toolbar plugin=\(plugin.id) \(reason)", status: result.status, output: result.output)
-            UserNotifier.notify(title: "⚠️ 插件「\(name)」\(reason)", body: "点击查看 run.log", openURL: logURL)
+            service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build,
+                                                summary: "toolbar plugin=\(plugin.id) \(reason)",
+                                                status: result.status, output: result.output,
+                                                level: FWRunLogLevel.warn,
+                                                phase: FWIPC.Phase.build,
+                                                requestId: baseContext.requestId,
+                                                pluginId: plugin.id,
+                                                context: pluginContext))
+            UserNotifier.notify(title: "⚠️ 插件「\(name)」\(reason)", body: "点击查看运行日志", openURL: logURL)
             return
         }
 

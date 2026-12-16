@@ -10,8 +10,9 @@
 #   ./scripts/uninstall.sh -h           # 帮助
 #
 # 说明：
-#   - 默认不删除 ~/.config/FinderWand（settings*.json 与 run.log）与
+#   - 默认不删除 ~/.config/FinderWand（settings*.json、logs/*.jsonl 与 contexts/）与
 #     ~/.config/FinderWandPlugins（插件），需要清空请加 --purge-config。
+#   - --purge-config 删除整个 App 配置目录，因此按天分段的日志目录 logs/ 一并清除。
 #   - settings.json 里自定义的插件目录只提示、不删除，避免误删用户的其它目录。
 #   - 结束会重建 LaunchServices 注册库并重启 Finder；顽固的「登录项与扩展」僵尸项见末尾提示。
 

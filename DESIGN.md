@@ -364,7 +364,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - 格式：**每行一个完整、独立的 JSON 对象**（newline-delimited JSON），整个文件不是单个 JSON 文档，无数组包裹、行间无逗号。理由：append-only 单行追加 O(1)；崩溃最多损坏最后一行；`jq -c` / `grep` / `tail -f` 可逐行处理；分段边界天然落在行边界。
 - 位置与命名：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`、`.002`、`.003`…（首段也带零填充序号，**字典序等于时间序**，3 位序号覆盖单日约 1 GiB）；按本地日历日切分，跨天新建当天 `.001`。
-- 每行字段：`ts`（ISO 8601 带时区）、`level`、`event`（`build` / `action` / `terminal` / `failure` / `logCap`）、`phase`、`requestId`、`pluginId`、`context`（6.2 的结构化上下文，含 `menuKind` / `target` / `selected` 原值）、`action`、`status`、`output`、`truncated`、`summary`、`contextAgeMs`。字段名与 Swift `Codable` 一致。
+- 每行字段：`ts`（ISO 8601 带时区）、`level`（`info` / `warn` / `error`）、`event`（`build` / `action` / `terminal` / `failure` / `logCap`）、`phase`、`requestId`、`pluginId`、`context`（6.2 的结构化上下文，含 `menuKind` / `target` / `selected` 原值）、`action`、`status`、`output`、`truncated`、`summary`、`contextAgeMs`、`contextFallback`。字段名与 Swift `Codable` 一致；可空字段按 `encodeIfPresent` 省略，`jq .context.target` 取到 null 与显式 null 等价。
 - **只限制单文件，不设单日上限**：日志用于追查问题，可追溯期内必须完整。
   - 单条 `output` 截断到 16 KiB（头尾各约 6 KiB + 省略标记），置 `truncated=true`；防单条刷屏或 osascript 报错堆栈撑爆文件，是唯一的单条硬约束。
   - 分段 1 MiB：写入前判断「当前段 + 本条 > 1 MiB」即切下一段，不覆盖、不删当天已有段。
@@ -373,6 +373,8 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
   - 全部判定、切段、清理在现有串行 `logQueue` 内完成，避免并发动作同时切段的竞态。
 - 失败提示与通知点击打开日志时，定位到当日首段；`scripts/uninstall.sh --purge-config` 清理整个 `logs/` 目录。
 - 后续可配置（本轮只登记、不开发）：`settings.json` 增加 `logRetentionDays` / `logSegmentBytes`。
+- 落地方式（T4）：`Sources/FWRunLog.swift` 提供 `FWRunLogRecord`（调用方构造）、`FWRunLog`（分段/截断/保留期/告警）与 `FWRunLogEvent` / `FWRunLogLevel`；`AppInfo.logFileURL` 取 `FWRunLog.currentLogURL`（当日首段）；`PluginService.appendRunLog(_:)` 在既有串行 `logQueue` 上调用 `FWRunLog.shared.append`。单文件上限与段数阈值可注入，便于单测覆盖切段与告警；`onCap` 闭包由宿主在 `start()` 注入系统通知，`logQueue` 同步做启动清理。
+- 日志调用点按阶段分流：`appendBuildLog` 写 `event=build` 并附构建期 `context` 原值（承载 6.5 三 case 实证数据）；`appendActionLog` 写 `event=action` / `terminal` / `failure` 并附动作期 `context`、`contextAgeMs`、`contextFallback`、`requestId`、`pluginId`、`action`。T3 暂写在 summary 文本里的新鲜度标记已升为结构化字段。
 
 ## 6.7、兼容性与迁移
 
