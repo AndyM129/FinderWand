@@ -28,10 +28,11 @@ enum TerminalSplit {
         return Thread.isMainThread ? compute() : DispatchQueue.main.sync(execute: compute)
     }
 
-    /// 生成分屏 AppleScript
-    /// 参数（osascript argv）：1 目标目录、2 屏幕区域（见 `screenGeometry`）、3 方向（vertical / horizontal）、4 终端命令行
-    static func appleScript(for app: TerminalApp) -> String {
-        commonScript + "\n" + terminalScript(for: app) + "\nend run\n"
+    /// 生成分屏 AppleScript：公共部分 + 终端驱动自己的片段
+    /// 参数（osascript argv）：1 目标目录、2 屏幕区域（见 `screenGeometry`）、3 方向、4 一次性脚本路径
+    /// 新增终端只需实现 `TerminalDriver.splitScript()`，本文件不感知具体终端
+    static func appleScript(for driver: TerminalDriver) -> String {
+        commonScript + "\n" + driver.splitScript() + "\nend run\n"
     }
 
     /// 公共部分：解析参数、定位 Finder 窗口、计算两块区域、摆放 Finder 窗口
@@ -49,7 +50,7 @@ enum TerminalSplit {
         set targetDir to item 1 of argv
         set geoText to item 2 of argv
         set direction to item 3 of argv
-        set commandLine to item 4 of argv
+        set scriptPath to item 4 of argv
 
         -- 解析各屏可用区域；用 text items 而非 words，否则负坐标的减号会被吃掉
         set oldDelims to AppleScript's text item delimiters
@@ -118,59 +119,4 @@ enum TerminalSplit {
         end tell
     """
 
-    /// 终端部分：新开窗口执行命令行、摆到另一半、再激活
-    private static func terminalScript(for app: TerminalApp) -> String {
-        switch app {
-        case .terminal:
-            // 终端未运行时启动会自动开一个窗口，直接在该窗口执行，避免多出一个空窗口
-            return """
-                set wasRunning to application id "com.apple.Terminal" is running
-                tell application id "com.apple.Terminal"
-                    if not wasRunning then
-                        repeat 20 times
-                            if (count of windows) > 0 then exit repeat
-                            delay 0.1
-                        end repeat
-                    end if
-                    if (not wasRunning) and (count of windows) > 0 then
-                        do script commandLine in window 1
-                    else
-                        do script commandLine
-                    end if
-                    set termWindow to window id (id of front window)
-                    repeat 20 times
-                        set bounds of termWindow to termBounds
-                        delay 0.1
-                        if my nearBounds(bounds of termWindow, termBounds, 30) then exit repeat
-                    end repeat
-                    activate
-                end tell
-            """
-
-        case .iterm:
-            // iTerm 刚启动时等它自动开出的窗口并复用，没有再新建
-            return """
-                set wasRunning to application id "com.googlecode.iterm2" is running
-                tell application id "com.googlecode.iterm2"
-                    set termWindow to missing value
-                    if not wasRunning then
-                        repeat 20 times
-                            if (count of windows) > 0 then exit repeat
-                            delay 0.1
-                        end repeat
-                        if (count of windows) > 0 then set termWindow to current window
-                    end if
-                    if termWindow is missing value then set termWindow to (create window with default profile)
-                    tell current session of termWindow to write text commandLine
-                    -- 会话初始化完成后 iTerm 会按 profile 再调整一次窗口，必须校验并重设
-                    repeat 20 times
-                        set bounds of termWindow to termBounds
-                        delay 0.1
-                        if my nearBounds(bounds of termWindow, termBounds, 30) then exit repeat
-                    end repeat
-                    activate
-                end tell
-            """
-        }
-    }
 }

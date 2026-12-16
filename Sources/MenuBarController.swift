@@ -586,17 +586,18 @@ final class MenuBarController: NSObject {
 
     /// 「终端应用」子菜单：插件写 `terminal=true` 时用哪个终端运行，未安装的终端置灰
     private func terminalAppMenuItem() -> NSMenuItem {
-        let parent = NSMenuItem(title: "终端应用：\(TerminalApp.preferred.displayName)", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: "终端应用：\(TerminalDriverRegistry.preferred.displayName)",
+                                action: nil, keyEquivalent: "")
         let submenu = NSMenu()
 
-        for app in TerminalApp.allCases {
-            let installed = app.isInstalled
-            let item = NSMenuItem(title: installed ? app.displayName : "\(app.displayName)（未安装）",
+        for driver in TerminalDriverRegistry.all {
+            let installed = driver.isInstalled
+            let item = NSMenuItem(title: installed ? driver.displayName : "\(driver.displayName)（未安装）",
                                   action: installed ? #selector(selectTerminalApp(_:)) : nil,
                                   keyEquivalent: "")
             item.target = self
-            item.representedObject = app.rawValue
-            item.state = app == TerminalApp.preferred ? .on : .off
+            item.representedObject = driver.id
+            item.state = driver.id == TerminalDriverRegistry.preferred.id ? .on : .off
             item.isEnabled = installed
             submenu.addItem(item)
         }
@@ -607,9 +608,9 @@ final class MenuBarController: NSObject {
 
     /// 选择插件 `terminal=true` 时使用的终端
     @objc private func selectTerminalApp(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let app = TerminalApp(rawValue: raw) else { return }
+        guard let id = sender.representedObject as? String else { return }
 
-        TerminalApp.preferred = app
+        TerminalDriverRegistry.setPreferred(id: id)
         if let menu = statusItem.menu { populateMenu(menu) }
     }
 

@@ -160,7 +160,7 @@ final class PluginService {
 
     /// 枚举已安装插件：列插件目录下含 main.sh 的子文件夹，按文件夹名排序，读元信息（含禁用者）
     func installedPlugins() -> [InstalledPlugin] {
-        let directory = FWIPC.pluginDirectory
+        let directory = AppInfo.pluginDirectory
 
         let folders = ((try? FileManager.default.contentsOfDirectory(at: directory,
                                                                      includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
@@ -240,7 +240,7 @@ final class PluginService {
 
     /// 构建期失败提示项：点击打开 run.log
     func failureNode(title: String) -> MenuNode {
-        let logURL = FWIPC.pluginDirectory.appendingPathComponent(Self.logFileName)
+        let logURL = AppInfo.logFileURL
         return MenuNode(title: title, action: .href(logURL.absoluteString))
     }
 
@@ -335,30 +335,41 @@ final class PluginService {
 
         case .bash(let command):
             let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(stored.entry.rawValue)"
-            if let choice = command.terminal {
-                let app = TerminalApp.resolve(choice)
-                let commandLine = terminalCommandLine(path: command.path,
-                                                      args: command.args,
-                                                      currentDir: stored.currentDir,
-                                                      selected: stored.selected,
-                                                      entry: stored.entry)
-                let result: RunResult
-                if let direction = command.split {
-                    result = runInTerminalSplit(app: app,
-                                                commandLine: commandLine,
-                                                currentDir: stored.currentDir,
-                                                direction: direction)
-                } else {
-                    result = runInTerminal(app: app, commandLine: commandLine)
-                }
-                let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
-                appendRunLog(summary: "terminal(\(app.rawValue))\(splitNote) \(summary)",
-                             status: result.status,
-                             output: result.status == 0 ? "已在\(app.displayName)中打开" : result.output)
+            if let choice = command.terminal, let driver = TerminalDriverRegistry.resolve(choice) {
+                do {
+                    // cd、FW_* 前缀与真实命令都写进一次性脚本，终端只执行该脚本，不显示命令文本
+                    let script = try TerminalLaunchScript.make(path: command.path,
+                                                               args: command.args,
+                                                               currentDir: stored.currentDir,
+                                                               selected: stored.selected,
+                                                               entry: stored.entry.rawValue)
+                    let result: RunResult
+                    if let direction = command.split {
+                        result = runInTerminalSplit(driver: driver,
+                                                    scriptPath: script.path,
+                                                    currentDir: stored.currentDir,
+                                                    direction: direction)
+                    } else {
+                        result = runInTerminal(driver: driver, scriptPath: script.path)
+                    }
+                    // osascript 失败时脚本尚未执行，立即回收；成功时由脚本自删，超时残留由下次生成时清理
+                    if result.status != 0 { try? FileManager.default.removeItem(at: script) }
 
-                // 分屏要控制 Finder 与终端两个 App，最常见的失败是自动化授权被拒，没有提示时用户只会看到「点了没反应」
-                if result.status != 0, command.split != nil, command.notifyOnFailure {
-                    notifyActionFailure(stored, status: result.status, output: result.output)
+                    let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
+                    appendRunLog(summary: "terminal(\(driver.id))\(splitNote) \(summary)",
+                                 status: result.status,
+                                 output: result.status == 0 ? "已在\(driver.displayName)中打开" : result.output)
+
+                    // 分屏要控制 Finder 与终端两个 App，最常见的失败是自动化授权被拒，没有提示时用户只会看到「点了没反应」
+                    if result.status != 0, command.split != nil, command.notifyOnFailure {
+                        notifyActionFailure(stored, status: result.status, output: result.output)
+                    }
+                } catch {
+                    appendRunLog(summary: "terminal 一次性脚本生成失败 \(summary)", status: -1,
+                                 output: error.localizedDescription)
+                    if command.notifyOnFailure {
+                        notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                    }
                 }
             } else {
                 // 后台动作不在右键热路径上，不设超时，运行到脚本自行结束（耗时的 AppleScript 等不会被中途杀掉）
@@ -385,80 +396,41 @@ final class PluginService {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
         let detail = firstLine.map { String($0.prefix(120)) } ?? "点击查看 run.log"
-        let logURL = FWIPC.pluginDirectory.appendingPathComponent(Self.logFileName)
+        let logURL = AppInfo.logFileURL
 
         UserNotifier.notify(title: "⚠️ 插件\(name)「\(stored.title)」执行失败（退出码 \(status)）",
                             body: detail,
                             openURL: logURL)
     }
 
-    /// 在终端中运行命令：用独立的 /usr/bin/osascript 进程让终端执行真实命令行
-    /// （系统「终端」用 `do script`，iTerm 用 `write text`，见 `TerminalApp.appleScript`）。
+    /// 在终端中执行一次性脚本：脚本路径经 osascript 的参数传入，不必转义成 AppleScript 字面量。
+    /// 投递方式由终端驱动决定（系统「终端」用 `open .command`，iTerm 用 `create … command`），
+    /// 都绕开「模拟键入」，因此 `cd`、`FW_*` 与真实命令不会出现在屏幕上。
     ///
-    /// 相比临时 .command 包装脚本的优点：
-    /// - 终端里显示并执行的就是真实命令行（含环境变量与脚本调用），而非一个临时脚本路径；
-    /// - 执行完命令后 shell 仍是交互式，用户可继续输入，无需再 `exec` 顶替；
-    /// - 用独立 osascript 二进制而非进程内 NSAppleScript，规避 ad-hoc 签名下自动化静默失败。
-    ///
+    /// 用独立 osascript 二进制而非进程内 NSAppleScript，规避 ad-hoc 签名下自动化静默失败；
     /// 等 osascript 结束再返回，便于把「没有自动化权限」等失败写进 run.log。
-    private func runInTerminal(app: TerminalApp, commandLine: String) -> RunResult {
-        // 命令行经 osascript 的参数传入（脚本里 `item 1 of argv`），不必转义成 AppleScript 字符串字面量
+    private func runInTerminal(driver: TerminalDriver, scriptPath: String) -> RunResult {
         run(executable: "/usr/bin/osascript",
-            args: ["-e", app.appleScript(), commandLine],
+            args: ["-e", driver.launchScript(), scriptPath],
             currentDir: "",
             selected: [],
             timeout: nil)
     }
 
-    /// 在终端新窗口运行命令，并与当前目录所在的 Finder 窗口按方向等分该窗口所在屏幕
-    private func runInTerminalSplit(app: TerminalApp,
-                                    commandLine: String,
+    /// 在终端新窗口执行一次性脚本，并与当前目录所在的 Finder 窗口按方向等分该窗口所在屏幕
+    private func runInTerminalSplit(driver: TerminalDriver,
+                                    scriptPath: String,
                                     currentDir: String,
                                     direction: SplitDirection) -> RunResult {
         let directory = currentDir.isEmpty ? FWIPC.realHomeDirectory : currentDir
         let geometry = TerminalSplit.screenGeometry()
 
         return run(executable: "/usr/bin/osascript",
-                   args: ["-e", TerminalSplit.appleScript(for: app),
-                          directory, geometry, direction.rawValue, commandLine],
+                   args: ["-e", TerminalSplit.appleScript(for: driver),
+                          directory, geometry, direction.rawValue, scriptPath],
                    currentDir: "",
                    selected: [],
                    timeout: nil)
-    }
-
-    /// 组装发给终端的命令行
-    /// - 有命令：先 cd 到目标目录，再以「环境变量前缀 + 脚本调用」形式执行；
-    ///   各段用 " \\\n"（空格 + 反斜杠 + 换行）连接成 shell 续行，便于在终端里分行展示。
-    /// - 无命令（只写了 `terminal=`）：只 cd 到目标目录。
-    /// 清屏（clear 清可见区，printf \e[3J 清回滚缓冲）与命令放在同一段脚本里，避免两次发送异步返回导致清屏时机错乱。
-    private func terminalCommandLine(path: String,
-                                     args: [String],
-                                     currentDir: String,
-                                     selected: [String],
-                                     entry: PluginEntry) -> String {
-        let clear = "clear && printf '\\e[3J'"
-
-        guard !path.isEmpty else {
-            // cd 放在清屏之前，终端里不留下这行命令
-            return currentDir.isEmpty ? clear : "cd \(shellQuote(currentDir)) && \(clear)"
-        }
-
-        var segments: [String] = []
-        if !currentDir.isEmpty {
-            segments.append("cd \(shellQuote(currentDir)) &&")
-        }
-        segments.append("FW_CURRENT_DIR=\(shellQuote(currentDir))")
-        segments.append("FW_SELECTED_PATHS=\(shellQuote(selected.joined(separator: "\n")))")
-        segments.append("FW_PLUGIN_DIR=\(shellQuote(URL(fileURLWithPath: path).deletingLastPathComponent().path))")
-        segments.append("FW_ENTRY=\(entry.rawValue)")
-        segments.append(([path] + args).map(shellQuote).joined(separator: " "))
-
-        return clear + "\n" + segments.joined(separator: " \\\n")
-    }
-
-    /// shell 单引号安全转义
-    func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     // MARK: - 执行脚本
@@ -572,7 +544,7 @@ final class PluginService {
         guard let data = line.data(using: .utf8) else { return }
 
         logQueue.async { [logRotationSize] in
-            let directory = FWIPC.pluginDirectory
+            let directory = AppSettings.configDirectory
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
             let logURL = directory.appendingPathComponent(Self.logFileName)

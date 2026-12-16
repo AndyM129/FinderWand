@@ -76,7 +76,7 @@ final class PluginOutputParserTests: XCTestCase {
             return nil
         }
 
-        XCTAssertEqual(commands.map(\.terminal), [.iterm, .terminal, nil])
+        XCTAssertEqual(commands.map(\.terminal), [.specific("iterm"), .specific("terminal"), nil])
         XCTAssertEqual(commands.map(\.notifyOnFailure), [true, true, false])
     }
 
@@ -108,7 +108,7 @@ final class PluginOutputParserTests: XCTestCase {
         }
 
         XCTAssertEqual(command.path, "")
-        XCTAssertEqual(command.terminal, .iterm)
+        XCTAssertEqual(command.terminal, .specific("iterm"))
         XCTAssertEqual(command.split, .horizontal)
         XCTAssertNil(nodes[1].action)
     }

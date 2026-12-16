@@ -93,7 +93,7 @@ final class ToolbarActionHandler: NSObject {
             service.appendRunLog(summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败", status: -1, output: error)
             UserNotifier.notify(title: "⚠️ 读取 Finder 当前窗口失败",
                                 body: "请在「系统设置 › 隐私与安全性 › 自动化」中允许 FinderWand 控制「访达」",
-                                openURL: FWIPC.pluginDirectory.appendingPathComponent(PluginService.logFileName))
+                                openURL: AppInfo.logFileURL)
             return
         }
 
@@ -103,7 +103,7 @@ final class ToolbarActionHandler: NSObject {
                                  selected: context.selected,
                                  entry: .toolbar,
                                  timeout: buildTimeout)
-        let logURL = FWIPC.pluginDirectory.appendingPathComponent(PluginService.logFileName)
+        let logURL = AppInfo.logFileURL
         if result.timedOut || result.status != 0 {
             let reason = result.timedOut ? "执行超时" : "执行失败，退出码 \(result.status)"
             service.appendRunLog(summary: "toolbar plugin=\(plugin.id) \(reason)", status: result.status, output: result.output)

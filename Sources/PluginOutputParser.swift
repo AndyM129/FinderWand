@@ -4,18 +4,17 @@ import Foundation
 enum TerminalChoice: Equatable {
     /// `terminal=true`：按菜单栏「终端应用」设置
     case followSetting
-    /// `terminal=terminal`：固定用系统「终端」
-    case terminal
-    /// `terminal=iterm`：固定用 iTerm
-    case iterm
+    /// `terminal=<id>`：固定用某个终端驱动的 id（新增终端无需改动本解析器）
+    case specific(String)
 
-    /// 解析 `terminal=` 的值；不识别的值（含 `false`）视为后台执行
+    /// 只做语法解析；id 是否已注册交给 `TerminalDriverRegistry.resolve` 判断，未注册视为后台执行
     init?(parameter: String?) {
-        switch parameter?.lowercased() {
+        guard let parameter, !parameter.isEmpty else { return nil }
+
+        switch parameter.lowercased() {
         case "true": self = .followSetting
-        case "terminal": self = .terminal
-        case "iterm": self = .iterm
-        default: return nil
+        case "false": return nil
+        default: self = .specific(parameter.lowercased())
         }
     }
 }
