@@ -79,6 +79,18 @@ final class ToolbarActionHandler: NSObject {
         }
 
         let name = plugin.metadata.title ?? plugin.id
+        // 契约 v2：旧契约插件点击时明确告知升级方式，不静默无反应
+        if let rejection = plugin.metadata.schemaRejection(pluginID: plugin.id) {
+            PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                            summary: "toolbar plugin=\(plugin.id) 契约版本不受支持",
+                                                            status: -1,
+                                                            output: rejection,
+                                                            level: FWRunLogLevel.error,
+                                                            phase: FWIPC.Phase.action,
+                                                            pluginId: plugin.id))
+            UserNotifier.notify(title: "⚠️ 插件「\(name)」契约不兼容", body: rejection)
+            return
+        }
         guard plugin.metadata.enabled else {
             UserNotifier.notify(title: "FinderWand", body: "插件「\(name)」已停用，可在菜单栏「已安装插件」中启用")
             return

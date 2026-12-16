@@ -227,6 +227,21 @@ final class PluginService {
         let group = DispatchGroup()
 
         for (index, plugin) in plugins.enumerated() {
+            // 契约 v2：schema ≠ 2 的插件不执行、不静默失效，给出可操作的升级提示项
+            if let rejection = plugin.metadata.schemaRejection(pluginID: plugin.id) {
+                perPluginNodes[index] = [failureNode(title: "⚠️ \(plugin.id)（需升级到 v2 契约）")]
+                appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                            summary: "build plugin=\(plugin.id) 契约版本不受支持",
+                                            status: -1,
+                                            output: rejection,
+                                            level: FWRunLogLevel.error,
+                                            phase: FWIPC.Phase.build,
+                                            requestId: context.requestId,
+                                            pluginId: plugin.id,
+                                            context: context))
+                continue
+            }
+
             group.enter()
             buildRunQueue.async { [weak self] in
                 defer { group.leave() }

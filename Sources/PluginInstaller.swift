@@ -173,6 +173,11 @@ enum PluginInstaller {
         }
 
         let metadata = PluginMetadataStore.parse(entryURL: entry)
+        // 契约 v2：旧契约插件安装时直接拒绝并给出升级指引，不静默装进去后显示空菜单
+        if let rejection = metadata.schemaRejection(pluginID: id) {
+            cleanup(stagedURL.deletingLastPathComponent())
+            return .failure(rejection)
+        }
         if let required = metadata.minAppVersion, !versionAtLeast(AppInfo.shortVersion, required) {
             cleanup(stagedURL.deletingLastPathComponent())
             return .failure("该插件需要 FinderWand v\(required) 及以上")

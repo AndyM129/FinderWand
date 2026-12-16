@@ -145,7 +145,11 @@ final class MenuBarController: NSObject {
         if let version = metadata.version { addInfoItem(to: detail, "版本", version) }
         if let author = metadata.author { addInfoItem(to: detail, "作者", author) }
         if !metadata.tags.isEmpty { addInfoItem(to: detail, "标签", metadata.tags.joined(separator: ", ")) }
-        addInfoItem(to: detail, "状态", metadata.enabled ? "已启用" : "已停用")
+        let rejection = metadata.schemaRejection(pluginID: plugin.id)
+        addInfoItem(to: detail, "状态", rejection != nil ? "需升级到 v2 契约" : (metadata.enabled ? "已启用" : "已停用"))
+        if let rejection {
+            addInfoItem(to: detail, "升级提示", rejection)
+        }
         if let description = metadata.pluginDescription { addInfoItem(to: detail, "简介", description) }
 
         detail.addItem(.separator())
@@ -648,7 +652,16 @@ final class MenuBarController: NSObject {
             if !plugin.metadata.enabled {
                 addInfoItem(to: detail, "状态", "已停用，点击按钮不会执行")
             }
-            if let button = button {
+            if let rejection = plugin.metadata.schemaRejection(pluginID: plugin.id) {
+                // 旧契约插件不生成/重生成按钮，但已有按钮仍可移除
+                addInfoItem(to: detail, "升级提示", rejection)
+                if let button = button {
+                    let remove = NSMenuItem(title: "移除按钮", action: #selector(removeToolbarButton(_:)), keyEquivalent: "")
+                    remove.target = self
+                    remove.representedObject = plugin
+                    detail.addItem(remove)
+                }
+            } else if let button = button {
                 let reveal = NSMenuItem(title: "在 Finder 中显示按钮", action: #selector(revealToolbarButton(_:)), keyEquivalent: "")
                 reveal.target = self
                 reveal.representedObject = button.url

@@ -4,8 +4,25 @@ import Foundation
 /// 用于分享、安装、管理时的信息显示与校验。因为是注释，脚本执行时会被 shell 跳过，不影响执行效率。
 struct PluginMetadata {
 
-    /// 元信息格式版本
+    /// 当前宿主支持的元信息契约版本（DESIGN.md 6.7）
+    /// v2 是破坏性重构：未声明或声明为 1 的插件一律明确拒绝，不静默失效
+    static let currentSchema = 2
+
+    /// 元信息格式版本；未声明视为 v1
     var schema: Int?
+
+    var isSchemaSupported: Bool { schema == PluginMetadata.currentSchema }
+
+    /// schema ≠ 2 时给出可操作的拒绝提示；支持时返回 nil
+    func schemaRejection(pluginID: String) -> String? {
+        guard !isSchemaSupported else { return nil }
+
+        let name = title ?? pluginID
+        if schema == nil || schema == 1 {
+            return "插件「\(name)」使用 v1 契约（schema: 1 或未声明），需升级到 v2：在 main.sh 头部写 schema: 2，并改从 FW_CONTEXT_FILE 读取上下文"
+        }
+        return "插件「\(name)」声明 schema: \(schema!)，高于当前 FinderWand 支持的 \(PluginMetadata.currentSchema)，请升级 FinderWand 后重试"
+    }
 
     /// 插件唯一标识（安装后即文件夹名）
     var id: String?

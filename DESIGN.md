@@ -381,6 +381,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 - 元信息 `schema` 升到 2；宿主按 schema **明确拒绝**旧契约插件并给出可操作提示（如「该插件需升级到 v2 契约」），不静默显示空菜单；`minAppVersion: 2.0.0` 配合现有 `PluginInstaller` 版本校验。
 - 迁移清单：内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改造为读 `FW_CONTEXT_FILE` / `FW_*`；`CHANGELOG.md` 写清 v1.6.0 → v2.0.0 升级提示；`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 同步到 2.0.0。
 - 发版链路不变：`v2.0.0` tag 触发 `.github/workflows/build-release.yml`，正式版版本号取 tag 名。
+- 落地方式（T5）：`PluginMetadata.currentSchema = 2`、`isSchemaSupported`、`schemaRejection(pluginID:)`（纯函数，缺 schema 或 1 → 提示写 `schema: 2` 并改读 `FW_CONTEXT_FILE`；高于 2 → 提示升级宿主）。拒绝面覆盖四处：`buildNodes` 注入「⚠️ <id>（需升级到 v2 契约）」可点击提示项并写 `event=failure` 日志、`ToolbarActionHandler.handleClick` 发可操作通知、`PluginInstaller.validateStaged` 安装时直接拒绝、菜单栏「已安装插件」详情与「Finder 工具栏」列表显示升级提示且不为旧契约插件生成按钮。`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 提前同步到 2.0.0，使开发版宿主与 `minAppVersion: 2.0.0` 的安装校验自洽。
 
 ## 6.8、实现边界与改动清单
 

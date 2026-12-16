@@ -407,7 +407,7 @@
 | T2 | 上下文文件生成/传递与脚本环境注入 | `FW_CONTEXT_FILE` 临时文件（0700、`requestId`、生命周期删除）；取消位置参数与有损 `FW_SELECTED_PATHS`；`FW_*` 便利视图；`TerminalLaunchScript` 同步；`FW_PLUGIN_DIR` 改取构建期插件目录 | T1 | 插件能读到结构化上下文；终端动作环境一致；`bash=/bin/ls` 不再漂移 | **已完成** |
 | T3 | 动作期上下文重采样 | 扩展 action 请求回传当前采集值；`StoredAction` 去掉构建期快照；主 App 构造 `phase=action` 新上下文并记 `contextAgeMs`；`contextFallback=snapshot` 兜底 | T1、T2 | 菜单展开期间改选文件后点菜单项，动作按新上下文执行 | **已完成** |
 | T4 | 结构化 JSONL 日志 | `PluginService.appendRunLog` 重写：每行一个 JSON 对象、`logs/run-YYYY-MM-DD.001.jsonl`、1 MiB 切段、单条 16 KiB 截断、7 天保留、超限告警、`logQueue` 串行；`AppInfo.logFileURL`、失败通知入口、`uninstall.sh` 同步 | T1（需 `context` 字段） | 单测覆盖切段命名/截断/保留期；`jq` 可逐行解析；点击提示打开当日首段 | **已完成** |
-| T5 | `schema: 2` 与旧插件明确拒绝 | `PluginMetadata` 升 schema 并校验；宿主对 schema ≠ 2 给可操作提示，不静默失效；`minAppVersion: 2.0.0` 配合安装校验 | T2 | 单测覆盖拒绝分支与提示文案 | 待开始 |
+| T5 | `schema: 2` 与旧插件明确拒绝 | `PluginMetadata` 升 schema 并校验；宿主对 schema ≠ 2 给可操作提示，不静默失效；`minAppVersion: 2.0.0` 配合安装校验 | T2 | 单测覆盖拒绝分支与提示文案 | **已完成** |
 | T6 | 插件生态迁移 | 内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改为读 `FW_CONTEXT_FILE` / `FW_*` | T2、T5 | `bash -n` 全通过；本机插件在 v2 宿主下菜单正常 | 待开始 |
 | T7 | 测试、文档、编译与三 case 实证 | 断言测试补齐；`README` 4.3、5.4、`DESIGN` 2.3、2.5、`CHANGELOG` 同步；`build.sh Debug/Release` 与 `xcodebuild test`；三 case 右键读日志并把结论回写 `DESIGN` 6.2 / 6.5 | T1~T6 | 全测试通过、两配置编译通过、实证结论入文档 | 待开始 |
 | T8 | 发版 v2.0.0 | `CHANGELOG` 归档 + 升级提示、`Configs/Base.xcconfig` 版本号同步、push / ff 合入 master / 打 tag | T7 + 用户确认 | CI `success`、Release Latest、dmg 与 sha256 齐全 | 待开始 |
@@ -420,6 +420,8 @@
 - **T3 遗留（交给 T4 / T7）**：`contextAgeMs` / `contextFallback` 目前写在 run.log 的 summary 文本里，T4 升为 JSONL 结构化字段；「菜单展开期间改选文件后点菜单项」的真机验收与 6.5 三 case 实证需 T6 生态迁移完成后在开发版宿主上做，本机 13 个插件仍是 v1 契约。**T4 已升为结构化字段；真机验收仍待 T6。**
 - **T4 成果（2026-12-16）**：新增 `Sources/FWRunLog.swift`（`FWRunLogRecord` / `FWRunLog` / `FWRunLogEvent` / `FWRunLogLevel`）与 `Tests/FWRunLogTests.swift`（8 断言）；每行一个 JSON 对象、`logs/run-YYYY-MM-DD.001.jsonl`、写入前判断「当前段 + 本条 > 1 MiB」即切段、单条 `output` 16 KiB 截断（头尾各约 6 KiB + 省略标记，置 `truncated=true`）、按本地日历日保留 7 天（启动与写入时清理，整日删除）、单日段数超 100 时写一条 `event=logCap` 并发一次通知且**不丢日志**；全部判定在 `logQueue` 串行完成。`AppInfo.logFileURL` 改为当日首段，`failureNode` / 失败通知沿用该入口；`appendBuildLog` / `appendActionLog` 按阶段写结构化 `context`、新鲜度与动作字段；`scripts/uninstall.sh --purge-config` 注释明确清整个 `logs/`。验收：`build.sh Debug` **BUILD SUCCEEDED**、`xcodebuild test` **71 个测试全通过**（原 63 + 新 8，含逐行 JSON 解析、切段命名/切段不丢日志/截断仍是一行/保留期/告警一次）。`DESIGN.md` 6.6 补 T4 落地方式与 `contextFallback` 字段。
 - **T4 遗留（交给 T7）**：`README` 4.3 / 5.4、`DESIGN` 2.3 / 2.5、`CHANGELOG`、`Resources/TemplatePlugin/README.md` 里的 `run.log` 与 1MB 轮转描述仍是 v1 现状，T7 统一改为 JSONL 目录与分段规则。
+- **T5 成果（2026-12-16）**：`PluginMetadata` 增 `currentSchema = 2` / `isSchemaSupported` / `schemaRejection(pluginID:)`；四处明确拒绝面：`buildNodes` 注入「⚠️ <id>（需升级到 v2 契约）」提示项并写 `event=failure`、`ToolbarActionHandler` 点击发可操作通知、`PluginInstaller.validateStaged` 安装时拒绝、菜单栏「已安装插件」详情与「Finder 工具栏」列表展示升级提示且不为旧契约插件生成按钮（已有按钮仍可移除）。`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 提前同步 2.0.0，使开发版宿主与 `minAppVersion: 2.0.0` 自洽。`Tests/PluginMetadataTests.swift` 增 3 断言并强化缺省断言，`DESIGN.md` 6.7 补落地方式。验收：`build.sh Debug` **BUILD SUCCEEDED**、`xcodebuild test` **74 个测试全通过**。
+- **T5 遗留（交给 T6）**：本机 13 个插件与内置模板仍是 `schema: 1` 且读位置参数，当前开发版宿主会把它们全部标成「需升级到 v2 契约」，属预期；T6 完成生态迁移后恢复。
 
 # 3、待办与待决策清单
 

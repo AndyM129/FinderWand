@@ -20,8 +20,8 @@ GENERATE_INFOPLIST_FILE = YES
 // App 图标（使用 Assets.xcassets 中的 AppIcon）
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 
-// 版本号（后续由 CI 注入覆盖）
-MARKETING_VERSION = 1.0.0
+// 版本号（后续由 CI 注入覆盖）；v2.0.0 契约重构，开发版宿主也需满足 minAppVersion: 2.0.0
+MARKETING_VERSION = 2.0.0
 CURRENT_PROJECT_VERSION = 1
 
 // 无付费开发者账号：本地 ad-hoc 签名，不强制签名
