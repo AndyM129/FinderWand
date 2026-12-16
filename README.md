@@ -1,6 +1,6 @@
 # 1、FinderWand 简介
 
-FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键菜单中动态注入可执行的多级菜单项。菜单内容由插件目录 `~/.config/FinderWand/` 下的插件脚本按 xbar 精简协议输出决定，点击菜单项可执行 shell 等命令、在终端运行或打开链接。
+FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键菜单中动态注入可执行的多级菜单项。菜单内容由插件目录（默认 `~/.config/FinderWandPlugins/`）下的插件脚本按 xbar 精简协议输出决定，点击菜单项可执行 shell 等命令、在终端运行或打开链接。
 
 - 技术栈：Swift + AppKit，Deployment Target macOS 14.0（推荐 15 及以上）。
 - 分发：无付费 Apple 开发者账号，采用 ad-hoc 签名，通过 GitHub Releases 提供 `.dmg`。
@@ -33,7 +33,7 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 ## 4.1、菜单栏
 
 - 刷新：重新枚举插件并重建菜单。
-- 打开插件目录：在 Finder 打开 `~/.config/FinderWand/`。
+- 打开插件目录：在 Finder 打开 `settings.json` 中 `pluginsDirectory` 指定的目录（默认 `~/.config/FinderWandPlugins/`）。
 - 新建插件：从内置模板生成一个新插件文件夹并打开。
 - 已安装插件：查看各插件信息，快速启用/停用、查看说明、在 Finder 中显示。
 - 检查更新 / 开机自动运行 / 关于 / 退出。
@@ -42,6 +42,26 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 
 在任意目录或选中若干文件后呼出 Finder 右键菜单，即可看到各已启用插件生成的菜单项。当前目录与选中项会传入插件脚本，插件可据此决定显示哪些项。
 
+## 4.3、配置
+
+App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
+
+| 文件 | 说明 |
+| --- | --- |
+| `settings.json`（dev 版 `settings-dev.json`） | 用户可见偏好，纯文本 JSON，可直接查看与编辑；首次启动自动生成 |
+| `run.log` | 主 App 运行日志，超过 1MB 轮转为 `run.log.1` |
+
+`settings.json` 字段：
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `terminalApp` | `terminal` | 菜单栏「终端应用」的选择；可选 `terminal` / `iterm`，未安装或非法值自动回退系统「终端」 |
+| `pluginsDirectory` | `~/.config/FinderWandPlugins` | 插件目录，支持 `~` 开头或绝对路径；相对路径视为非法并回退默认值 |
+
+- 配置目录与插件目录是否纳入版本管理由用户自行决定，App 不初始化 git 仓库。
+- 修改 `settings.json` 后重启 App 生效（App 启动时读取一次）；在菜单栏切换「终端应用」会立即写回文件。
+- 终端动作把 `cd`、环境变量与命令写进系统临时目录里的一次性脚本，执行后自删；`run.log` 仍记录命令路径与参数，便于排查。
+
 # 5、插件开发
 
 ## 5.1、目录结构
@@ -49,7 +69,7 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 一个插件就是插件目录下的一个文件夹，文件夹名即插件 id：
 
 ```
-~/.config/FinderWand/
+~/.config/FinderWandPlugins/   # 默认插件目录，可在 settings.json 修改
   my-plugin/
     main.sh        # 固定入口，元信息在头部
     README.md      # 使用说明（可选，给人读）
@@ -111,8 +131,8 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 - 标题与参数用 ` | ` 分隔，参数为 `key=value`（value 可用双引号包裹）：
   - `bash=<可执行>` 配合 `param0..paramN=<参数>`：点击后台执行命令。退出码非 0 时发系统通知（点击打开 `run.log`）。
   - `notify=false`：后台执行失败时不发系统通知。
-  - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。
-  - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」。
+  - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。终端里只显示命令的输出，不显示 `cd`、`FW_*` 环境变量与命令行本身。
+  - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」；取值对应终端驱动的 id，新增终端时可直接写新 id。
   - 只写 `terminal=`、不写 `bash=`：只打开终端并 cd 到当前目录。
   - `split=true` / `split=vertical` / `split=horizontal`：配合 `terminal=`，在新终端窗口运行，并与 Finder 窗口等分屏幕（上下 / 上下 / 左右）。
   - `href=<url>`：点击打开链接。
@@ -190,7 +210,7 @@ echo "在终端打开 | terminal=true split=vertical"
 - 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`，GitHub Actions（`.github/workflows/build-release.yml`）会自动构建并发布正式版 Release（`.dmg`）。
 - 手动触发 workflow（`workflow_dispatch`）可发布 beta 预发布版本。
 - 本地打包 `.dmg`：`scripts/package-dmg.sh`（本机因 TCC 限制 `hdiutil` 可能失败，正式产物以 CI 为准）。
-- 注：插件（`~/.config/FinderWand/` 下）是独立仓库、独立版本，与 App 发版无关。
+- 注：插件（默认 `~/.config/FinderWandPlugins/` 下）是独立仓库、独立版本，与 App 发版无关。
 
 # 7、文档
 

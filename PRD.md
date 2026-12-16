@@ -18,7 +18,7 @@
 
     - 刷新：重新加载相关配置，以便在有配置更新时 立即生效
 
-    - 打开插件目录：点击后，自动在 Finder 中打开插件目录，即 `~/.config/FinderWand`
+    - 打开插件目录：点击后，自动在 Finder 中打开 `settings.json` 配置的插件目录（缺省 `~/.config/FinderWandPlugins`）
 
     - —————— （分割线）
 
@@ -57,7 +57,7 @@
 
 ## 2.1、插件形态：由单文件升级为目录化
 
-- 一个插件 = 一个文件夹，放在插件目录 `~/.config/FinderWand/` 下。
+- 一个插件 = 一个文件夹，放在插件目录（缺省 `~/.config/FinderWandPlugins/`）下，目录可在 `settings.json` 的 `pluginsDirectory` 中指定。
 - 文件夹名即插件 id，作为插件的运行期身份与去重标识。
 - 入口脚本固定为 `main.sh`；插件相关资源（图标、预览图等）放在同一文件夹内。
 - 插件目录可含 `README.md` 作为该插件的使用说明（人读，可选），与 `main.sh` 头部的元信息（机读）分离。
@@ -103,13 +103,14 @@
 - 输出协议新增 `split=`，配合 `terminal=`：打开指定终端（系统终端或 iTerm），cd 到当前 Finder 目录，并与 Finder 窗口等分该窗口所在屏幕。
 - 分屏方向：竖直方向（上下分屏，Finder 在上，缺省，`split=true` / `split=vertical`）、水平方向（左右分屏，Finder 在左，`split=horizontal`）。
 - `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录。
+- 终端执行不得把 `cd`、`FW_*` 环境变量、命令与参数以「模拟键入」方式回显到终端；终端里只出现命令的输出与干净提示符。
 
 # 3、其它已明确的产品要求（补充）
 
 - 品牌图标：App 图标与菜单栏模板图标使用品牌图，菜单栏图标随系统深浅色自适应。
 - 右键占位引导：主 App 未运行（扩展请求无响应）时，右键显示「请先启动 FinderWand」引导；主 App 在运行但无插件可显示项时，显示「FinderWand（无可用菜单）」。
 - 开发版与正式版区分：扩展显示名按构建配置区分（开发版「FinderWand-Dev」、正式版「FinderWand」），避免在系统「登录项与扩展」里混淆。
-- 插件目录属用户数据：`~/.config/FinderWand/` 下的内容（插件、日志等）为用户数据，程序不得擅自覆盖用户手改的内容。
+- 插件目录属用户数据：插件目录（缺省 `~/.config/FinderWandPlugins/`）与 `~/.config/FinderWand/settings*.json` 的内容为用户数据，程序不得擅自覆盖用户手改的内容。
 
 # 4、工程配置
 

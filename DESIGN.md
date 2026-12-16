@@ -26,7 +26,7 @@
 - 构建期失败提示：超时显示「⚠️ <插件 id>（执行超时）」，非 0 退出码显示「⚠️ <插件 id>（执行失败，退出码 N）」，并把输出写入 `run.log`；点击提示项打开 `run.log`。
 - 运行日志 `run.log` 超过 1MB 时改名为 `run.log.1`（覆盖更早的那份），只保留 1 份旧日志，总大小不超过约 2MB。
 - 后台动作（`bash=` 且未设 `terminal=`）不设超时，运行到脚本自行结束；退出码非 0 时发系统通知（标题含插件名与菜单项标题，正文为输出首行，点击打开 `run.log`），菜单项写 `notify=false` 时不通知。
-- 终端动作：`terminal=true` 按菜单栏「终端应用」设置（UserDefaults `FWTerminalApp`，缺省系统「终端」）；`terminal=iterm` / `terminal=terminal` 固定终端；选中的终端未安装时用系统「终端」。主 App 用 `/usr/bin/osascript` 发 AppleScript：「终端」用 `do script`，iTerm 用 `create tab` + `write text`；osascript 的退出码与输出写入 `run.log`。
+- 终端动作：`terminal=true` 按菜单栏「终端应用」设置（`settings.json` 的 `terminalApp`，缺省系统「终端」）；`terminal=<终端 id>` 固定终端；选中的终端未安装时用系统「终端」，未注册的 id 按后台执行处理。主 App 生成一次性脚本并用 `/usr/bin/osascript` 交给终端驱动投递，不经「模拟键入」；osascript 的退出码与输出写入 `run.log`（详见 2.6）。
 - 脚本输出边执行边读取，输出超过管道缓冲（约 64KB）不会写阻塞；脚本退出后最多再等 0.2s 读完输出，后台子进程继续持有管道时不阻塞菜单构建。
 - 入口脚本已有执行权限时不再改写权限。
 - 占位文案：请求无响应/超时显示「请先启动 FinderWand（点击启动）」，点击后扩展用 `NSWorkspace.openApplication` 启动宿主 App（扩展所在的 `<App>.app`）；有响应但无菜单项显示「FinderWand（无可用菜单）」。
@@ -39,11 +39,21 @@
 ## 2.5、插件协议（xbar 精简子集，现状）
 
 - 每行一个菜单项；前导 `--` 对表示层级；纯 `-`（>=3）为分隔线；`标题 | key=value`。
-- 支持参数：`bash=` / `paramN=`、`terminal=true|iterm|terminal`、`split=true|vertical|horizontal`、`notify=false`、`href=`、`disabled=true`、`sfimage=`、`image=`。
+- 支持参数：`bash=` / `paramN=`、`terminal=true|<终端 id>`、`split=true|vertical|horizontal`、`notify=false`、`href=`、`disabled=true`、`sfimage=`、`image=`。
 - `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录；`split=` 配合 `terminal=` 使用，见第 5 节。
 - 脚本运行时的环境变量：`FW_CURRENT_DIR`、`FW_SELECTED_PATHS`、`FW_PLUGIN_DIR`、`FW_ENTRY`（`contextMenu` / `toolbar`，触发方式）。
 - `image=`：插件文件夹内的相对路径（拒绝 `..` 与绝对路径），或 base64 图片数据（兼容 xbar）。扩展在沙箱里读不到插件目录，由主 App 缩放为 16pt（2x 像素）PNG、base64 传给扩展，按「文件夹 + 取值 + mtime」缓存；原样显示不着色，与 `sfimage=` 同时给出时用 `image=`。
 - 脚本不输出任何行即不显示，可用于条件显示/隐藏。
+
+## 2.6、配置存储与终端驱动（2026-12-16 定稿）
+
+- 目录划分：App 配置目录固定为 `~/.config/FinderWand/`，只放 `settings.json`（dev 版 `settings-dev.json`，按 BundleID 区分）与运行日志 `run.log`；插件目录默认 `~/.config/FinderWandPlugins/`，由 `pluginsDirectory` 配置，支持 `~` 开头或绝对路径（相对路径视为非法并回退默认）。是否纳入 git 由用户自行决定，App 不初始化仓库。
+- `AppSettings`（仅主 App 侧）：只持久化用户可见偏好 `terminalApp` 与 `pluginsDirectory`；串行队列保护内存副本 + 原子写，缺文件/损坏/类型异常一律回退默认，保留 JSON 未知字段便于手改。首次生成时从旧 UserDefaults `FWTerminalApp` 迁移一次。内部状态、调试开关、AppKit 托管项仍留在 UserDefaults。`Shared/FWIPC.swift` 只保留两个 target 共用的 IPC 常量。
+- 终端驱动框架：`TerminalDriver` 协议（id / bundleIdentifier / displayName / `supportsSilentLaunch` / `launchScript()` / `splitScript()`）+ `TerminalDriverRegistry.all` 注册表，是终端列表、设置选中项与 `terminal=` 解析的唯一来源。`TerminalApp` 枚举原本身兼配置值、UI 列表、脚本生成三职，现收敛为各驱动自己的实现；新增终端 = 加一个驱动 + 注册表加一行，`PluginService`、`TerminalSplit`、菜单栏与协议解析都不需要改动。无零回显能力的终端可在自己的驱动里退回键入式片段。
+- 零回显投递：`TerminalLaunchScript` 把 `cd`、`FW_*` 前缀与真实命令写进临时目录 `fw-<UUID>.command`（0700），脚本末尾自删并 `exec "${SHELL:-/bin/zsh}" -l` 保持交互。iTerm 用 `create window/tab with default profile command` 覆盖 profile 登录命令；系统终端用 `open <.command>`（需先把 `POSIX file` 在 tell 之外转成 alias，否则报 -1728）。二者都不经 `do script` / `write text`，因此没有命令回显与清屏闪烁。
+- 脚本回收：执行后自删；osascript 失败时宿主立即删；每次生成前清理超过 10 分钟的残留；极端情况由系统临时目录周期性回收。osascript 成功后不能立即删——投递命令返回时会话可能还没开始执行脚本。
+- 已知差异：Terminal.app 打开 `.command` 时会自行回显一行脚本路径（`…fw-xxx.command ; exit;`），不含 `cd`、`FW_*`、命令与参数；iTerm 完全无回显。不再用 `clear` 消除它，避免重新引入闪烁。
+- 代价：反转了「刻意不用临时 .command 包装脚本」的历史决策——当时目标是让终端显示真实命令行，现在目标反转为隐藏；命令结束后保持交互由 `exec` 解决。
 
 # 3、插件元信息、目录化与分享安装（2026-07-19 定稿）
 
@@ -54,12 +64,12 @@
 
 ## 3.2、插件目录结构
 
-- 一个插件 = 一个文件夹，位于 `~/.config/FinderWand/` 下。
+- 一个插件 = 一个文件夹，位于插件目录（缺省 `~/.config/FinderWandPlugins/`，见 2.6）下。
 - 文件夹名即插件 id，作为运行期身份与去重标识。
 - 入口脚本固定 `main.sh`；资源（图标、预览图等）放在同一文件夹内。
 
 ```
-~/.config/FinderWand/
+~/.config/FinderWandPlugins/   # 默认插件目录，可在 settings.json 修改
   git-helper/            # 文件夹名 = 插件 id
     main.sh              # 固定入口，元信息在头部
     README.md            # 该插件的使用说明（可选，给人读）
@@ -208,7 +218,7 @@ echo "Git 助手 | sfimage=arrow.triangle.branch"
 目标插件文件夹已存在时,弹窗给三个选项:
 
 - 取消:放弃本次安装。
-- 备份后安装(整体替换):先把现有 `<id>` 文件夹用 `ditto -c -k` 压缩为 `~/.config/FinderWand/<id>-bak<yyyyMMddHHmmss>.zip`(与插件同级,便于用户解压对比或再次启用),再删除现有文件夹、放入新拉取的完整版本。
+- 备份后安装(整体替换):先把现有 `<id>` 文件夹用 `ditto -c -k` 压缩为 `<插件目录>/<id>-bak<yyyyMMddHHmmss>.zip`(与插件同级,便于用户解压对比或再次启用),再删除现有文件夹、放入新拉取的完整版本。
 - 覆盖安装(overlay):把拉取到的文件逐一覆盖到现有文件夹(同名覆盖),现有的其它文件保持不动,不做备份。
 
 ## 4.5、线程与反馈
@@ -251,7 +261,8 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - 取值 `true` / `vertical` 上下分屏（Finder 在上），`horizontal` 左右分屏（Finder 在左）；需配合 `terminal=`，系统终端与 iTerm 都支持，右键菜单与工具栏都可用。
 - 做法沿用 OpenIn 插件 `split_with_iterm`：按目录找到触发操作的 Finder 窗口（找不到再新开），按其中心点所在屏幕的可用区域（`visibleFrame`，排除菜单栏与 Dock）计算两块区域；终端新开窗口执行命令后反复设置尺寸直到接近目标（终端按字符网格取整，会话初始化后还会调整一次）。
-- 命令行改由 osascript 参数传入（`on run argv`），不再拼接 AppleScript 字符串字面量。
+- 一次性脚本路径改由 osascript 参数传入（`on run argv` 的 `scriptPath`），不再拼接 AppleScript 字符串字面量；`TerminalSplit.commonScript` 只负责定位 Finder 窗口与计算分屏区域，终端部分由 `TerminalDriver.splitScript()` 提供，新增终端无需改本文件。
+- 终端窗口建好后仍需反复设置尺寸直到接近目标；iTerm 用 `create window with default profile command` 返回的窗口引用，系统终端用 `open` 后取 front window 的 id。
 - 分屏失败（多为自动化授权被拒）时发系统通知，`notify=false` 关闭。
 
 # 6、文档维护约定

@@ -13,6 +13,14 @@
 - 终端分屏：菜单项参数 `split=` 配合 `terminal=`，在新终端窗口打开当前目录并与 Finder 窗口等分屏幕；`split=true`（或 `vertical`）上下分屏，`split=horizontal` 左右分屏。系统终端与 iTerm 都支持，右键菜单与工具栏都可用。
 - `terminal=` 不写 `bash=` 时只打开终端并 cd 到当前目录。
 - 插件脚本新增环境变量 `FW_ENTRY`（`contextMenu` / `toolbar`），可按触发方式输出不同菜单。
+- 用户可见偏好改为纯文本 `~/.config/FinderWand/settings.json`（dev 版 `settings-dev.json`）：`terminalApp` 与 `pluginsDirectory` 可直接查看、编辑；插件目录默认改为独立的 `~/.config/FinderWandPlugins/`，运行日志固定留在 App 配置目录。
+- 终端驱动框架：`TerminalDriver` 协议 + 注册表，新增终端只需实现一个驱动并注册一行；`terminal=<终端 id>` 自动可用。
+
+## 1.2、变更
+
+- 终端动作不再以「模拟键入」投递命令行，改为执行临时目录里的一次性脚本（执行后自删、`exec` 保持交互）。iTerm 用 `create window/tab with default profile command`，系统终端用 `open <.command>`，两者都不再回显 `cd`、`FW_*` 环境变量、命令与参数，也不再有清屏闪烁；`run.log` 内容保持不脱敏。
+- 菜单栏「终端应用」设置从 UserDefaults 迁到 `settings.json`，首次启动自动迁移旧值；缺省仍为系统「终端」，所选终端未安装时自动回退。
+- 单元测试补充一次性脚本、驱动片段、终端 id 解析与插件目录路径解析的断言（42 个测试通过）。
 
 # 2、历史版本
 

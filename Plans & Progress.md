@@ -359,6 +359,17 @@
 - 2026-12-16，用户复看确认大小一致，但反馈「同样是线条图标，我们的比系统功能图标更细」。定量核对：把各字重的 SF Symbol 按同一管线渲染后归一化到 30px 高测线宽，`regular` 2.49px、`medium` 2.80px、`semibold` 3.12px、`bold` 3.55px；验收截图里系统图标线宽中位数约 3px（2-4px），当前 `regular` 实际导出为 2.50px，确认偏细约 20%。修复：`symbolImage` 的 `weight` 由 `.regular` 改 `.semibold`，`iconStyle` 升为 `custom-icon-3` 触发原地重新生成。Debug `BUILD SUCCEEDED`，重启宿主后两个按钮签名串已更新、`codesign --verify` 通过；实际按钮图标导出线宽 3.17px @30px 高、外接高度仅 +1%，大小一致性保持；已 `killall Finder` 刷新缓存。
 - 2026-12-16，用户复看确认「基本可以了，但可以再细一点点」。按新截图逐图标测量，我们的锤子与系统图标线宽都约 3px（系统 2-4px），像素层面已对齐，属主观观感微调。先探测 `NSFont.Weight` 中间值（0.28/0.30/0.33/0.35/0.37）：glyphSize 与线宽呈阶梯、被吸附到 medium(2.80px) / semibold(3.12px) / bold(3.55px)，确认 SF Symbol 字重离散、无法连续插值；因此最小可调粒度就是降一档。`symbolImage` 的 `weight` 由 `.semibold` 改 `.medium`，`iconStyle` 升为 `custom-icon-4`。Debug `BUILD SUCCEEDED`，重启宿主后两个按钮签名串更新、`codesign --verify` 通过；实际按钮图标导出线宽 2.85px @30px 高、外接 588x557（与上一轮 590x559 基本一致，大小不变）；已 `killall Finder` 刷新缓存；用户确认「现在好多了」，四轮视觉修复随本次提交纳入 M8。
 
+## 2.10、终端零回显与偏好存储改造（2026-12-16）
+
+- 用户反馈：点工具栏「终端分屏」会闪过 `cd ...` 再被 clear 清掉；执行带命令项时终端回显完整的 `cd`、`FW_*` 前缀、真实命令与参数（zsh 续行显示 `cmdand>`）；另希望默认改用 iTerm。
+- 调研结论：根因是 `PluginService.terminalCommandLine()` 把清屏 + cd + `FW_*` + 命令拼成续行字符串，交给「模拟键入」的 `do script`（系统终端）/ `write text`（iTerm），tty/zsh 行编辑器必然回显。iTerm2 3.7.10 的 `create window/tab with default profile command` 把命令作为会话启动命令直接执行；系统终端 sdef 的 `open` 接受 file 参数，配合可执行 `.command` 文件可在新窗口执行脚本内容，两者都能绕开键入。用户已在菜单栏把 dev 版「终端应用」切到 iTerm。
+- 用户拍板：偏好文件用 `settings.json` / `settings-dev.json`、只放用户可见偏好、纳入 git 由用户自行维护（App 不初始化仓库）；插件目录可在 settings 中配置，默认 `~/.config/FinderWandPlugins`，`~/.config/FinderWand` 归 App；`run.log` 固定写 App 配置目录；终端缺省仍走全局设置（默认系统终端，不写死 iTerm）；两个终端一起做 + 驱动框架；日志内容不脱敏；本机只有用户一人使用，不需要旧路径兼容回退，用户已手动重命名目录。
+- 实现：新增 `AppSettings`（串行队列 + 原子写、容错回退、旧 `FWTerminalApp` 一次迁移）、`TerminalLaunchScript`（临时目录 UUID `.command`、0700、自删 + `exec $SHELL -l`、超时残留清理）；把 `TerminalApp` 枚举重写为 `TerminalDriver` 协议 + `TerminalDriverRegistry` + 两个驱动；`TerminalChoice` 改为 `.specific(String)`，`terminal=<id>` 自动适配新增终端；`TerminalSplit` 只保留公共几何脚本；插件目录来源收敛到 `AppInfo.pluginDirectory`，`FWIPC` 回归纯 IPC 常量。
+- 实证（走真实按钮 → 宿主 → osascript 链路）：iTerm 分屏 `exit=0`、脚本自删、截屏确认只有干净提示符；带 `bash=/bin/ls param0=-la` 的场景 `exit=0`、屏幕只有 `ls` 输出，无 `cd`/`FW_*`/命令文本；系统终端分支初次报 `不能获得 POSIX file ... (-1728)`，改为在 tell 之外先 `(POSIX file scriptPath) as alias` 后 `exit=0`，窗口只有一行 Terminal.app 自回显的脚本路径。
+- 已知差异：Terminal.app 打开 `.command` 时会自行显示 `…fw-xxx.command ; exit;`（不含 `cd`、`FW_*`、命令与参数），iTerm 完全无回显；未用 clear 消除，避免重新引入闪烁。
+- 副作用与恢复：验证时临时把 `pluginsDirectory` 指向测试目录，宿主启动同步按「插件已不存在」把两个按钮移入废纸篓；已用同名占位按钮触发 `sync` 原地重建，签名串、自定义图标与 `codesign --verify` 均与之前一致，并 `killall Finder` 刷新。
+- 验证：`BUILD SUCCEEDED`；`xcodebuild test` 42 个测试全通过（新增 9 个脚本生成、驱动片段、终端 id 与路径解析断言）。改动按三个提交保存；push / 合入 master / 发版仍需用户确认。
+
 # 3、待澄清与待决策清单
 
 - 暂无（Finder 右键菜单方案、自动更新组件选型均已确定）。
@@ -382,7 +393,7 @@
 ## 4.3、uninstall.sh
 
 - 用途：清理开发调试期残留（App、构建产物、沙箱容器、偏好、缓存等），保证全新安装不受影响。
-- 用法：`./scripts/uninstall.sh [--dry-run] [--purge-config]`。默认保留插件目录 `~/.config/FinderWand`，加 `--purge-config` 才一并删除。
+- 用法：`./scripts/uninstall.sh [--dry-run] [--purge-config]`。默认保留 App 配置目录 `~/.config/FinderWand`（含 `settings*.json`、`run.log`）与插件目录 `~/.config/FinderWandPlugins`；加 `--purge-config` 才删除这两个默认目录，`settings.json` 里自定义的插件目录只提示、不删除。
 - 说明：日志用 emoji 标识（🗑️✅ 删除成功、🗑️❌ 失败、⚠️ 警告/系统保护跳过）；会重建 LaunchServices 并重启 Finder；沙箱容器受 SIP 保护删不掉属正常（可在 Finder 里拖废纸篓）；「登录项与扩展」僵尸项可注销重登或 `sfltool resetbtm` 清除。
 
 ## 4.4、gen-appicon.sh

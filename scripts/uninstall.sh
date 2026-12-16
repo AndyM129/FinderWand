@@ -4,13 +4,15 @@
 #       保证下次全新安装不受历史残留（如「登录项与扩展」里的僵尸记录）影响。
 #
 # 用法：
-#   ./scripts/uninstall.sh              # 执行清理（保留插件目录 ~/.config/FinderWand）
+#   ./scripts/uninstall.sh              # 执行清理（保留 App 配置与插件目录）
 #   ./scripts/uninstall.sh --dry-run    # 仅打印将删除的内容，不实际删除
-#   ./scripts/uninstall.sh --purge-config  # 同时删除插件目录 ~/.config/FinderWand（含你的 .sh 与日志）
+#   ./scripts/uninstall.sh --purge-config  # 同时删除默认的 App 配置目录与插件目录
 #   ./scripts/uninstall.sh -h           # 帮助
 #
 # 说明：
-#   - 默认不删除 ~/.config/FinderWand（那是你的插件与日志），需要清空请加 --purge-config。
+#   - 默认不删除 ~/.config/FinderWand（settings*.json 与 run.log）与
+#     ~/.config/FinderWandPlugins（插件），需要清空请加 --purge-config。
+#   - settings.json 里自定义的插件目录只提示、不删除，避免误删用户的其它目录。
 #   - 结束会重建 LaunchServices 注册库并重启 Finder；顽固的「登录项与扩展」僵尸项见末尾提示。
 
 set -uo pipefail
@@ -101,9 +103,18 @@ done
 targets+=( "$HOME/Applications/FinderWand Toolbar"(N) )
 targets+=( "$HOME/Applications/FinderWand-Dev Toolbar"(N) )
 
-# 插件目录（可选）
+# App 配置目录与默认插件目录（可选）；自定义插件目录只提示不删
 if (( PURGE_CONFIG )); then
   targets+=( "$HOME/.config/FinderWand"(N) )
+  targets+=( "$HOME/.config/FinderWandPlugins"(N) )
+
+  for cfg in "$HOME/.config/FinderWand/settings.json" "$HOME/.config/FinderWand/settings-dev.json"; do
+    [[ -f "$cfg" ]] || continue
+    custom=$(/usr/bin/grep -o '"pluginsDirectory"[[:space:]]*:[[:space:]]*"[^"]*"' "$cfg" 2>/dev/null | /usr/bin/head -1 | /usr/bin/sed 's/.*: *"//; s/"$//')
+    if [[ -n "$custom" && "$custom" != "~/.config/FinderWandPlugins" && "$custom" != "$HOME/.config/FinderWandPlugins" ]]; then
+      echo "⚠️  $(basename "$cfg") 配置了自定义插件目录 $custom，脚本不删除，请自行检查"
+    fi
+  done
 fi
 
 # 3. 执行删除
