@@ -19,15 +19,8 @@ enum FWIPC {
     /// 主 App 据此判断构建请求是否已过期（扩展已放弃等待），过期请求不再执行插件。
     static let buildTimeout: TimeInterval = 2.5
 
-    /// 插件目录：真实 home 下的 ~/.config/FinderWand
-    /// 注意：沙箱扩展中 `NSHomeDirectory()` / `homeDirectoryForCurrentUser` 返回的是容器路径，
-    /// 主 App（非沙箱）用它枚举脚本；扩展不直接读该目录。
-    static var pluginDirectory: URL {
-        URL(fileURLWithPath: realHomeDirectory, isDirectory: true)
-            .appendingPathComponent(".config/FinderWand", isDirectory: true)
-    }
-
     /// 真实 home 目录（沙箱下也返回 /Users/xxx，而非容器路径）
+    /// 插件目录由主 App 侧的 `AppSettings` 读取配置得出，扩展不直接读该目录，故不放在共享层。
     static var realHomeDirectory: String {
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
             return String(cString: dir)

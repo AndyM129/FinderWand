@@ -16,10 +16,14 @@ enum AppInfo {
         URL(string: "https://api.github.com/repos/\(repositoryOwner)/\(repositoryName)/releases/latest")!
     }
 
-    /// 插件目录：~/.config/FinderWand
+    /// 插件目录：由 `settings.json` 的 `pluginsDirectory` 决定，缺省为 `~/.config/FinderWandPlugins`
     static var pluginDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/FinderWand", isDirectory: true)
+        AppSettings.shared.pluginsDirectory
+    }
+
+    /// 运行日志：固定在 App 配置目录，不随插件目录设置漂移
+    static var logFileURL: URL {
+        AppSettings.configDirectory.appendingPathComponent("run.log")
     }
 
     /// 版本号，如 0.1.0

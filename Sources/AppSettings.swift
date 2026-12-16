@@ -1,0 +1,147 @@
+import Foundation
+
+/// 用户可见偏好的持久化（仅主 App 侧）
+///
+/// 文件位置：`~/.config/FinderWand/settings.json`，dev 版为 `settings-dev.json`（按 BundleID 区分）。
+/// 该目录归 App 所有：偏好与运行日志放这里，插件默认放在独立的 `~/.config/FinderWandPlugins`。
+/// 只存用户可见偏好；内部状态、调试开关、AppKit 托管项仍由 UserDefaults 管理。
+/// 目录与文件由用户自行决定是否纳入版本管理，App 不初始化 git 仓库。
+final class AppSettings {
+
+    static let shared = AppSettings()
+
+    /// 菜单栏「终端应用」旧偏好的 UserDefaults 键，仅在首次生成配置文件时迁移一次
+    private static let legacyTerminalKey = "FWTerminalApp"
+
+    /// 插件目录默认值（以 `~` 字面值写入 JSON，便于查看与手改）
+    static let defaultPluginsDirectoryValue = "~/.config/FinderWandPlugins"
+
+    /// App 配置目录：真实 home 下的 `~/.config/FinderWand`
+    static let configDirectory: URL = URL(fileURLWithPath: FWIPC.realHomeDirectory, isDirectory: true)
+        .appendingPathComponent(".config/FinderWand", isDirectory: true)
+
+    /// 配置文件：dev 版与正式版分开，避免两份设置互相覆盖
+    static let fileURL: URL = {
+        let identifier = Bundle.main.bundleIdentifier ?? ""
+        let name = identifier.contains(".dev.") ? "settings-dev.json" : "settings.json"
+        return configDirectory.appendingPathComponent(name)
+    }()
+
+    /// 默认插件目录（不随配置变化，用于非法配置回退）
+    static var defaultPluginsDirectory: URL {
+        resolveDirectory(defaultPluginsDirectoryValue) ?? configDirectory
+    }
+
+    /// 串行队列保护内存副本，写入为原子写，避免并发动作互相覆盖
+    private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.settings")
+    private var values: [String: Any]
+
+    private init() {
+        let existed = FileManager.default.fileExists(atPath: AppSettings.fileURL.path)
+        var loaded = AppSettings.read() ?? [:]
+
+        // 首次启动时补齐字段并迁移旧偏好；文件已存在则保留用户手改内容（含未知字段）
+        if !existed {
+            if loaded["terminalApp"] == nil {
+                loaded["terminalApp"] = UserDefaults.standard.string(forKey: AppSettings.legacyTerminalKey) ?? "terminal"
+            }
+            if loaded["pluginsDirectory"] == nil {
+                loaded["pluginsDirectory"] = AppSettings.defaultPluginsDirectoryValue
+            }
+            AppSettings.write(loaded)
+        }
+
+        values = loaded
+    }
+
+    /// 终端 App 标识（对应终端驱动注册表的 id）；字段缺失或类型异常时回退系统「终端」
+    var terminalAppID: String {
+        snapshot()["terminalApp"] as? String ?? "terminal"
+    }
+
+    func setTerminalAppID(_ id: String) {
+        set("terminalApp", id)
+    }
+
+    /// 当前插件目录：解析 `~` 与绝对路径，非法或缺失时回退默认目录
+    var pluginsDirectory: URL {
+        guard let raw = snapshot()["pluginsDirectory"] as? String,
+              let url = AppSettings.resolveDirectory(raw)
+        else { return AppSettings.defaultPluginsDirectory }
+
+        return url
+    }
+
+    /// 设置插件目录，仅接受 `~` 开头或绝对路径；返回是否被接受
+    @discardableResult
+    func setPluginsDirectory(_ raw: String) -> Bool {
+        guard AppSettings.resolveDirectory(raw) != nil else { return false }
+        set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        return true
+    }
+
+    /// 把配置中的路径展开为绝对 URL；只接受 `~`、`~/...` 与绝对路径，相对路径视为非法
+    static func resolveDirectory(_ raw: String) -> URL? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+
+        let expanded: String
+        if value == "~" {
+            expanded = FWIPC.realHomeDirectory
+        } else if value.hasPrefix("~/") {
+            expanded = FWIPC.realHomeDirectory + "/" + value.dropFirst(2)
+        } else if value.hasPrefix("/") {
+            expanded = value
+        } else {
+            return nil
+        }
+
+        return URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+    }
+
+    // MARK: - 读写
+
+    private func snapshot() -> [String: Any] {
+        queue.sync { values }
+    }
+
+    private func set(_ key: String, _ value: Any?) {
+        queue.sync {
+            var copy = values
+            if let value {
+                copy[key] = value
+            } else {
+                copy.removeValue(forKey: key)
+            }
+            guard AppSettings.write(copy) else { return }
+            values = copy
+        }
+    }
+
+    /// 读取失败（缺文件、损坏、根节点非对象）一律返回 nil，回退默认值，不阻塞启动
+    private static func read() -> [String: Any]? {
+        guard let data = try? Data(contentsOf: fileURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+
+        return object
+    }
+
+    /// 原子写；保留 JSON 中的未知字段，便于用户手动扩展设置
+    @discardableResult
+    private static func write(_ values: [String: Any]) -> Bool {
+        guard JSONSerialization.isValidJSONObject(values),
+              let data = try? JSONSerialization.data(withJSONObject: values,
+                                                    options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        else { return false }
+
+        do {
+            try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
+            try data.write(to: fileURL, options: .atomic)
+            return true
+        } catch {
+            NSLog("写入偏好设置失败: \(error.localizedDescription)")
+            return false
+        }
+    }
+}
