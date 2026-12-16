@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 /// 本机生成的文件不带隔离属性，不会触发「已阻止打开」。
 ///
 /// 图标按模板图片处理：只取图片形状，按当前明暗模式着色；系统切换明暗模式时重绘所有按钮图标。
+/// 图标另设为 Finder 自定义图标，避免 macOS 26 给不合规的 App 图标自动补上灰色圆角底板。
 final class ToolbarButtonManager {
 
     static let shared = ToolbarButtonManager()
@@ -30,6 +31,9 @@ final class ToolbarButtonManager {
 
     /// 缺省按钮图标（SF Symbol）
     private static let defaultSymbol = "wand.and.stars"
+
+    /// 图标方案标识（含图形占比与 SF Symbol 字重）：变更后会触发已生成按钮原地重新生成
+    private static let iconStyle = "custom-icon-4"
 
     /// 串行处理生成、重绘，避免并发改写同一个 App
     private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.toolbar")
@@ -228,6 +232,15 @@ final class ToolbarButtonManager {
             return "签名按钮失败：\(message.trimmingCharacters(in: .whitespacesAndNewlines))"
         }
 
+        // macOS 26 会给不符合圆角方形规范的 App 图标自动补一层灰色底板；
+        // 设置 Finder 自定义图标后系统不再补底板，工具栏里只显示图形本身。
+        // 自定义图标会写入 resource fork，必须在 codesign 之后设置，否则签名被判含残留而失败。
+        if let tinted = Self.tintedImage(glyph: glyph, isDark: isDark) {
+            DispatchQueue.main.sync {
+                NSWorkspace.shared.setIcon(tinted, forFile: app.path, options: [])
+            }
+        }
+
         return nil
     }
 
@@ -266,7 +279,8 @@ final class ToolbarButtonManager {
                 iconMTime,
                 isDark ? "dark" : "light",
                 AppInfo.shortVersion + "-" + hostVersion,
-                templateMTime].joined(separator: "|")
+                templateMTime,
+                Self.iconStyle].joined(separator: "|")
     }
 
     // MARK: - 图标
@@ -287,7 +301,10 @@ final class ToolbarButtonManager {
     }
 
     private static func symbolImage(_ name: String) -> NSImage? {
-        let configuration = NSImage.SymbolConfiguration(pointSize: 256, weight: .regular)
+        // SF Symbol 字重是离散档位（传入中间值会被吸附到相邻档，实测无法连续微调）。
+        // 归一化到 30px 高的线宽：regular 2.49px、medium 2.80px、semibold 3.12px、bold 3.55px；
+        // 系统工具栏图标中位数约 3px，取 medium 比系统略细一点点，regular 明显偏细、semibold 略重。
+        let configuration = NSImage.SymbolConfiguration(pointSize: 256, weight: .medium)
         return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
     }
 
@@ -302,10 +319,20 @@ final class ToolbarButtonManager {
         return file
     }
 
+    /// 明暗模式下与 Finder 工具栏系统按钮相近的灰度
+    private static func iconColor(isDark: Bool) -> NSColor {
+        isDark ? NSColor(white: 0.88, alpha: 1) : NSColor(white: 0.25, alpha: 1)
+    }
+
+    /// 与 icns 内容一致的着色图形，用于设置 Finder 自定义图标
+    private static func tintedImage(glyph: NSImage, isDark: Bool, pixels: Int = 512) -> NSImage? {
+        guard let cg = renderTemplate(glyph: glyph, color: iconColor(isDark: isDark), pixels: pixels) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: pixels, height: pixels))
+    }
+
     /// 把图形按模板图片着色（只用其不透明度），居中绘制，写成多尺寸 icns
     private static func writeIcns(glyph: NSImage, isDark: Bool, to url: URL) -> Bool {
-        // 明暗模式下与 Finder 工具栏系统按钮相近的灰度
-        let color = isDark ? NSColor(white: 0.88, alpha: 1) : NSColor(white: 0.25, alpha: 1)
+        let color = iconColor(isDark: isDark)
         let sizes = [16, 32, 64, 128, 256, 512, 1024]
 
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL,
@@ -334,8 +361,8 @@ final class ToolbarButtonManager {
                                          bitsPerPixel: 0) else { return nil }
 
         let canvas = CGFloat(pixels)
-        // 留出约 10% 边距，按图形宽高比等比缩放
-        let box = canvas * 0.8
+        // 图形占画布约 68%，留出边距；与 Finder 工具栏系统图标的视觉尺寸对齐（原先 80% 偏大）
+        let box = canvas * 0.68
         let size = glyph.size
         let scale = size.width > 0 && size.height > 0 ? min(box / size.width, box / size.height) : 1
         let drawSize = NSSize(width: size.width * scale, height: size.height * scale)

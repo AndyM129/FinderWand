@@ -351,6 +351,13 @@
   - 选择「在终端运行 pwd」：终端里环境变量含 `FW_ENTRY=toolbar`，输出为 Finder 当前目录。
   - 右键菜单（模拟扩展请求）中 `contextMenu` 插件照常出现、只声明 `toolbar` 的 `TerminalHere` 不出现。
   - 踩坑：①启动器没有 `Contents/Resources` 目录，写图标失败，已在生成时创建；②启动器发通知后立即退出偶发丢通知，改为发完等 0.3s；③菜单栏 App 直接 `popUp(in: nil)` 的菜单会被立即关闭，改为等启动器退出、激活宿主后以鼠标处的透明面板为宿主弹出，启动器设为 `LSBackgroundOnly`。
+- 2026-12-16，用户验收整体通过，反馈工具栏图标带灰色底板。根因确认：macOS 26 Tahoe 对不符合圆角方形规范的 App 图标自动补灰色底板（`NSWorkspace.icon(forFile:)` 取回的图标与截图一致，而按钮 icns 本身 90% 以上像素全透明，并非我们画的底色）；Finder 自定义图标不受该处理（已用副本实验验证）。
+  - 修复：`ToolbarButtonManager` 在 codesign 之后用 `NSWorkspace.setIcon` 把同一着色图形设为 Finder 自定义图标；抽出 `iconColor` / `tintedImage` 复用着色逻辑；签名串新增 `iconStyle` 标识，触发已生成按钮原地重新生成（路径不变，已拖入工具栏的按钮继续有效）。
+  - 验证：Debug `BUILD SUCCEEDED`；重启宿主后两个按钮均带 `Icon\r` / `com.apple.ResourceFork`，签名串含 `custom-icon-1`，`codesign --verify` 通过；`NSWorkspace.icon(forFile:)` 导出结果为纯图形、无底板；已 `killall Finder` 刷新图标缓存。
+  - 踩坑：自定义图标写 resource fork，先 setIcon 再 codesign 会报「resource fork ... not allowed」导致签名失败，`--strict` 验证同样报残留，因此设置必须在签名之后；代价是按钮不做 strict 签名验证、自定义图标不跟随 Tahoe 的 Clear/Tinted/Dark 图标模式（深浅色仍由宿主重绘）。结论已写入 `DESIGN.md` 5.2。
+- 2026-12-16，用户验收后反馈「图标比系统自带功能图标大了一点」。按验收截图逐图标测量：我们的图形 36px 高，系统图标多为 30-32px 高。`renderTemplate` 的图形占比由 0.8 调为 0.68，`iconStyle` 升为 `custom-icon-2` 触发按钮原地重新生成；预计约 30.6px，线条也随缩放变细。Debug `BUILD SUCCEEDED`，重启宿主后两个按钮签名串已更新，导出图标测得图形占比 57.4%（系统在自定义图标上另加边距，与调整系数成线性关系），已 `killall Finder` 刷新缓存，待用户复看观感。
+- 2026-12-16，用户复看确认大小一致，但反馈「同样是线条图标，我们的比系统功能图标更细」。定量核对：把各字重的 SF Symbol 按同一管线渲染后归一化到 30px 高测线宽，`regular` 2.49px、`medium` 2.80px、`semibold` 3.12px、`bold` 3.55px；验收截图里系统图标线宽中位数约 3px（2-4px），当前 `regular` 实际导出为 2.50px，确认偏细约 20%。修复：`symbolImage` 的 `weight` 由 `.regular` 改 `.semibold`，`iconStyle` 升为 `custom-icon-3` 触发原地重新生成。Debug `BUILD SUCCEEDED`，重启宿主后两个按钮签名串已更新、`codesign --verify` 通过；实际按钮图标导出线宽 3.17px @30px 高、外接高度仅 +1%，大小一致性保持；已 `killall Finder` 刷新缓存。
+- 2026-12-16，用户复看确认「基本可以了，但可以再细一点点」。按新截图逐图标测量，我们的锤子与系统图标线宽都约 3px（系统 2-4px），像素层面已对齐，属主观观感微调。先探测 `NSFont.Weight` 中间值（0.28/0.30/0.33/0.35/0.37）：glyphSize 与线宽呈阶梯、被吸附到 medium(2.80px) / semibold(3.12px) / bold(3.55px)，确认 SF Symbol 字重离散、无法连续插值；因此最小可调粒度就是降一档。`symbolImage` 的 `weight` 由 `.semibold` 改 `.medium`，`iconStyle` 升为 `custom-icon-4`。Debug `BUILD SUCCEEDED`，重启宿主后两个按钮签名串更新、`codesign --verify` 通过；实际按钮图标导出线宽 2.85px @30px 高、外接 588x557（与上一轮 590x559 基本一致，大小不变）；已 `killall Finder` 刷新缓存；用户确认「现在好多了」，四轮视觉修复随本次提交纳入 M8。
 
 # 3、待澄清与待决策清单
 

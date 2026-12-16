@@ -233,10 +233,12 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 ## 5.2、启动器
 
 - 工程 target `FinderWandToolbarLauncher`（`ToolbarLauncher/main.swift`），作为模板放在宿主 `Contents/Resources/`，`LSBackgroundOnly`：不进 Dock、不被激活。
-- 生成按钮（`ToolbarButtonManager`）：复制模板到 `~/Applications/<宿主名> Toolbar/<插件标题>.app`，改写 Info.plist（BundleID `<宿主 BundleID>.toolbar.<插件 id>`、显示名、`FWHostBundleID`、`FWToolbarPluginID`、签名串 `FWToolbarSignature`），写入图标后 ad-hoc 重签名。开发版与正式版目录分开。
+- 生成按钮（`ToolbarButtonManager`）：复制模板到 `~/Applications/<宿主名> Toolbar/<插件标题>.app`，改写 Info.plist（BundleID `<宿主 BundleID>.toolbar.<插件 id>`、显示名、`FWHostBundleID`、`FWToolbarPluginID`、签名串 `FWToolbarSignature`），写入多尺寸 icns、ad-hoc 重签名，再把同一图形设为 Finder 自定义图标。开发版与正式版目录分开。
 - 点击：启动器发分布式通知 `<宿主 BundleID>.toolbar`（object 为插件 id）后退出；宿主未运行时带 `-FWToolbarPluginID <id>` 拉起宿主。不用 URL Scheme，避免网页通过链接触发本机插件。
 - 同步：宿主启动、安装或卸载插件、系统切换明暗模式时，删除失效按钮（插件已卸载或不再声明 `toolbar`，移到废纸篓），签名串变化（标题、图标、明暗模式、宿主版本、模板）时原地重新生成，已拖到工具栏的按钮路径不变、继续有效。
-- 图标：按模板图片处理，只用图形的不透明度，深色模式着浅灰、浅色模式着深灰，写成多尺寸 icns。Finder 工具栏里的 App 图标不会自动随外观反色，因此由宿主在切换外观时重绘。
+- 图标：按模板图片处理，只用图形的不透明度，深色模式着浅灰、浅色模式着深灰，写成多尺寸 icns；图形占画布 68%，与 Finder 工具栏系统图标的视觉尺寸对齐（按验收截图测量，系统图标约 30-32px，原 80% 占比时约 36px 偏大）。`sf:` 符号用 `pointSize: 256, weight: .medium` 取图：图形缩到工具栏尺寸后线条才与系统按钮相当（按截图测量，系统图标线宽中位数约 3px @30px 高，归一化到 30px 高时 `regular` 2.49px 偏细、`medium` 2.80px、`semibold` 3.12px 略重、`bold` 3.55px；SF Symbol 字重为离散档位，传中间值会被吸附到相邻档，无法连续微调）。Finder 工具栏里的 App 图标不会自动随外观反色，因此由宿主在切换外观时重绘。
+- 图标底板（macOS 26）：Tahoe 会把不符合圆角方形规范的 App 图标缩小并放到灰色圆角方形底板上，工具栏里因此显示「灰底 + 白图」；Finder 自定义图标不受此处理。生成按钮时用 `NSWorkspace.setIcon` 把同一着色图形设为自定义图标，工具栏里只显示图形本身。
+- 自定义图标的代价：它写入 resource fork，必须在 codesign 之后设置，否则签名会因「resource fork, Finder information, or similar detritus not allowed」失败；`codesign --verify --strict` 同样会报该残留（普通验证与启动正常，一键更新的 strict 校验只针对宿主 App，不涉及按钮）。自定义图标是静态图标，不跟随 Tahoe 的 Clear/Tinted/Dark 图标模式，深浅色切换仍由宿主重生成按钮时重绘。签名串含 `iconStyle` 标识，图标方案变更时自动触发已生成按钮原地重新生成。
 
 ## 5.3、点击后的处理（`ToolbarActionHandler`）
 
