@@ -50,7 +50,10 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 | 文件 | 说明 |
 | --- | --- |
 | `settings.json`（dev 版 `settings-dev.json`） | 用户可见偏好，纯文本 JSON，可直接查看与编辑；首次启动自动生成 |
-| `run.log` | 主 App 运行日志，超过 1MB 轮转为 `run.log.1` |
+| `logs/run-YYYY-MM-DD.001.jsonl` | 主 App 结构化 JSONL 日志：每行一个 JSON 对象，单文件 1 MiB 分段（`.002`、`.003`…），单条输出 16 KiB 截断，按本地日历日保留 7 天 |
+| `contexts/` | 单次脚本执行的上下文 JSON 临时目录（0700 / 文件 0600），脚本结束后删除 |
+
+日志可用 `jq -c` 逐行查看，例如 `jq -c 'select(.event == "build") | {ts, pluginId, menuKind: .context.menuKind, target: .context.target, selected: .context.selected}' ~/.config/FinderWand/logs/run-*.001.jsonl`。
 
 `settings.json` 字段：
 
@@ -61,7 +64,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 - 配置目录与插件目录是否纳入版本管理由用户自行决定，App 不初始化 git 仓库。
 - 修改 `settings.json` 后重启 App 生效（App 启动时读取一次）；在菜单栏切换「终端应用」会立即写回文件。
-- 终端动作把 `cd`、环境变量与命令写进系统临时目录里的一次性脚本，执行后自删；`run.log` 仍记录命令路径与参数，便于排查。
+- 终端动作把 `cd`、环境变量与命令写进系统临时目录里的一次性脚本，执行后自删；结构化 JSONL 日志仍记录命令路径与参数，内容不脱敏。
 
 # 5、插件开发
 
@@ -87,7 +90,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 ```bash
 #!/bin/bash
 # ---
-# schema: 1
+# schema: 2
 # id: my-plugin
 # title: 我的插件
 # description: 一句话简介
@@ -97,7 +100,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 # version: 1.0.0
 # author: your-name
 # authorUrl: https://github.com/your-name
-# minAppVersion: 1.0.0
+# minAppVersion: 2.0.0
 # enabled: true
 # ---
 ```
@@ -106,7 +109,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 | 字段 | 含义 |
 | --- | --- |
-| schema | 元信息格式版本（当前为 1） |
+| schema | 上下文契约版本，必须为 `2`；`1` 或未声明会被明确拒绝并提示升级（见 5.4） |
 | id | 插件唯一标识，安装后即文件夹名，须为文件系统安全 slug |
 | title | 插件标题（缺省用文件夹名） |
 | description | 简介 |
@@ -130,7 +133,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 - 前导 `--` 对表示层级：无前缀为一级，`--` 为二级，`----` 为三级，依此类推。
 - 纯 `-` 且长度不小于 3 的行是分隔线。
 - 标题与参数用 ` | ` 分隔，参数为 `key=value`（value 可用双引号包裹）：
-  - `bash=<可执行>` 配合 `param0..paramN=<参数>`：点击后台执行命令。退出码非 0 时发系统通知（点击打开 `run.log`）。
+  - `bash=<可执行>` 配合 `param0..paramN=<参数>`：点击后台执行命令。退出码非 0 时发系统通知（点击打开当日日志首段）。
   - `notify=false`：后台执行失败时不发系统通知。
   - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。终端里只显示命令的输出，不显示 `cd`、`FW_*` 环境变量与命令行本身。
   - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」；取值对应终端驱动的 id，新增终端时可直接写新 id。
@@ -146,10 +149,13 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 ## 5.4、运行环境
 
-脚本运行时可用：
+契约 v2（`main.sh` 元信息必须写 `schema: 2`，旧契约插件会被明确拒绝并提示升级）：
 
-- 位置参数：`$1` 为当前所在目录，`$2..$n` 为选中的文件路径。
-- 环境变量：`FW_CURRENT_DIR`（当前目录）、`FW_SELECTED_PATHS`（选中项，每行一个）、`FW_PLUGIN_DIR`（本插件所在目录，可用于引用自带资源）、`FW_ENTRY`（触发方式：`contextMenu` 右键菜单 / `toolbar` 工具栏按钮）。
+- 结构化上下文写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里：`schema` / `requestId` / `phase`（`build` / `action`）/ `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `targetDir` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `plugin` / `app`，动作期另有 `contextAgeMs` / `contextFallback`。完整分层与示例见 `DESIGN.md` 6.2 / 6.3。
+- 宿主**不注入位置参数**（留给插件自定义用途），工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空），用 `$PWD` 取当前目录。
+- `FW_*` 便利视图（缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `FW_PLUGIN_VERSION` / `FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。
+- **不提供有损的多路径环境变量**：多选一律读 JSON 的 `selected` 数组。模板 `Resources/TemplatePlugin/main.sh` 的 `fw_selected_paths()` 用 `/usr/bin/jq -j '.selected[]? | . + "\u0000"'` 输出 NUL 分隔、`read -r -d ''` 逐项读取，路径含换行/引号/中文时无损；无 jq 时回退 `python3`。
+- 点击菜单项时扩展在 action 中重新采集上下文，宿主构造 `phase=action` 的新上下文与上下文文件，并记 `contextAgeMs`；采集失败才退回构建期快照并记 `contextFallback=snapshot`（见 `DESIGN.md` 6.4）。
 
 ## 5.5、Finder 工具栏按钮
 
@@ -157,7 +163,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 1. 菜单栏「Finder 工具栏」中选择插件 →「生成按钮…」，Finder 会选中生成的按钮（位于 `~/Applications/FinderWand Toolbar/`）。
 2. 按住 ⌘ 把它拖到 Finder 窗口的工具栏上。移除时按住 ⌘ 拖出。
-3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，`$1` 为 Finder 最前窗口的目录，`$2..` 为选中项。只有一个菜单项时直接执行，多个时弹出菜单。
+3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，上下文来自 AppleScript 读取的 Finder 最前窗口（`menuKind=toolbar`、`windowDir`），同样经 `FW_CONTEXT_FILE` 传递。只有一个菜单项时直接执行，多个时弹出菜单。
 4. 第一次点击时系统会询问是否允许 FinderWand 控制「访达」，请选择允许。
 
 示例（点击按钮即打开终端并与 Finder 上下分屏）：
@@ -196,7 +202,7 @@ echo "在终端打开 | terminal=true split=vertical"
 - 编译产物在 `./.build/DerivedData/Build/Products/<Config>/FinderWand[-Dev].app`。
 - 首次调试需在「系统设置 → 通用 → 登录项与扩展 → 访达扩展」勾选对应扩展（Dev 版为「FinderWand-Dev」）。
 - Finder Sync 扩展由 Finder 托管为独立进程。**改动扩展（尤其是 `directoryURLs` 等注册逻辑）后，需重启主 App 并重启 Finder（`killall Finder`）才会重新加载生效。**
-- 日志：扩展内 `NSLog` 输出可在「控制台」App 按进程名 `FinderWandSync` 过滤查看；主 App 运行日志见 `~/.config/FinderWand/run.log`。
+- 日志：扩展内 `NSLog` 输出可在「控制台」App 按进程名 `FinderWandSync` 过滤查看；主 App 运行日志见 `~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`（每行一个 JSON 对象，可 `jq -c` 逐行解析）。
 - 验证菜单覆盖范围时，分别在本地路径、外接盘、NAS（`/Volumes/...`）下右键确认。
 
 ## 6.4、提交

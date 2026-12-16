@@ -409,7 +409,7 @@
 | T4 | 结构化 JSONL 日志 | `PluginService.appendRunLog` 重写：每行一个 JSON 对象、`logs/run-YYYY-MM-DD.001.jsonl`、1 MiB 切段、单条 16 KiB 截断、7 天保留、超限告警、`logQueue` 串行；`AppInfo.logFileURL`、失败通知入口、`uninstall.sh` 同步 | T1（需 `context` 字段） | 单测覆盖切段命名/截断/保留期；`jq` 可逐行解析；点击提示打开当日首段 | **已完成** |
 | T5 | `schema: 2` 与旧插件明确拒绝 | `PluginMetadata` 升 schema 并校验；宿主对 schema ≠ 2 给可操作提示，不静默失效；`minAppVersion: 2.0.0` 配合安装校验 | T2 | 单测覆盖拒绝分支与提示文案 | **已完成** |
 | T6 | 插件生态迁移 | 内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改为读 `FW_CONTEXT_FILE` / `FW_*` | T2、T5 | `bash -n` 全通过；本机插件在 v2 宿主下菜单正常 | **已完成** |
-| T7 | 测试、文档、编译与三 case 实证 | 断言测试补齐；`README` 4.3、5.4、`DESIGN` 2.3、2.5、`CHANGELOG` 同步；`build.sh Debug/Release` 与 `xcodebuild test`；三 case 右键读日志并把结论回写 `DESIGN` 6.2 / 6.5 | T1~T6 | 全测试通过、两配置编译通过、实证结论入文档 | 待开始 |
+| T7 | 测试、文档、编译与三 case 实证 | 断言测试补齐；`README` 4.3、5.2、5.4、5.5、6.3、`DESIGN` 2.3、2.5、2.6、3.3、6.1、6.5、6.8、`CHANGELOG` 同步；`build.sh Debug/Release` 与 `xcodebuild test`；三 case 实证查询命令备好 | T1~T6 | 全测试通过、两配置编译通过、实证结论入文档 | **基本完成**（编译/测试/文档已验收；真机三 case 实证结论待用户操作后回写） |
 | T8 | 发版 v2.0.0 | `CHANGELOG` 归档 + 升级提示、`Configs/Base.xcconfig` 版本号同步、push / ff 合入 master / 打 tag | T7 + 用户确认 | CI `success`、Release Latest、dmg 与 sha256 齐全 | 待开始 |
 
 - **T1 成果（2026-12-16）**：新增 `Sources/FWContext.swift`（`Codable` 模型 + 从 IPC 请求构造 + O(1) 派生 + `cwd` 三级兜底）与 `Tests/FWContextTests.swift`（7 个断言：字段解析、`NSNull` target、无损多路径 round-trip、`cwd` 优先级与真实目录/文件判定、缺 id 拒绝、旧形状请求默认值）；`Shared/FWIPC.swift` 新增 `RequestKey` / `MenuKind` / `Phase` / `Entry` 常量；扩展 `menu(for:)` 原样传 `menuKind` / `target`（nil 写 `NSNull`）/ `phase` / `entry` / `appearance`；主 App `processBuildRequests` 构造 `FWContext` 并改用 `context.cwd`（不再是可能为空串的 `currentDir`），`project.yml` 测试 target 引入新模型。验收：`build.sh Debug` **BUILD SUCCEEDED**、`xcodebuild test` **49 个测试全通过**（原 42 + 新 7）。
@@ -424,6 +424,8 @@
 - **T5 遗留（交给 T6）**：本机 13 个插件与内置模板仍是 `schema: 1` 且读位置参数，当前开发版宿主会把它们全部标成「需升级到 v2 契约」，属预期。**T6 已迁移。**
 - **T6 成果（2026-12-16）**：内置 `Resources/TemplatePlugin/main.sh` / `README.md` 重写为 v2 模板（`schema: 2`、`minAppVersion: 2.0.0`、`FW_CONTEXT_FILE` 说明、`fw_selected_paths()` 无损读取示例、JSONL 调试说明）；市场仓库 4 个插件（CurrentPath / ExamplePlugin / TemplatePlugin / TerminalHere）与本机 12 个活跃插件 + 本机 TemplatePlugin 副本统一改 `schema: 2` / `minAppVersion: 2.0.0` / `version: 2.0.0`。统一约定：用 `$PWD` 取代 `FW_CURRENT_DIR`，单路径与计数用 `FW_FIRST_PATH` / `FW_SELECTED_COUNT`，多选由 `fw_selected_paths()` 以 `/usr/bin/jq -j` 输出 NUL 分隔（无 jq 回退 `python3`）从 JSON 的 `selected` 数组无损还原为插件内部 `$@`；`--action` 自调用保留为插件内部约定。市场仓库提交并推送 `8c3d0d0`，本机插件目录改动前备份至 `/tmp/FinderWandPlugins-v1-backup-20261216`。验收：本机 12 个 + 市场 4 个 `main.sh` 的 `bash -n` 全通过；用模拟 v2 上下文（含 `FW_*` 与真实 cwd）逐个跑构建期，全部 `exit=0` 且条件显示符合预期（CurrentPath 19 行、ExamplePlugin 22 行、Photos 12 行、模板 8 行等）；含换行/引号/中文的三路径经 NUL 读取无损还原。`DESIGN.md` 6.7 补 T6 落地方式。
 - **T6 遗留（交给 T7）**：真机（开发版宿主 + Finder 右键）三 case 实证与 T3 重采样验收仍需用户在 Finder 中操作并读 JSONL 日志；本轮只做了脚本级冒烟测试。
+- **T7 成果（2026-12-16）**：文档全量校准到契约 v2——`README` 4.3 配置表改 `logs/run-YYYY-MM-DD.001.jsonl` 与 `contexts/` 并给 `jq -c` 查询示例、5.2 元信息示例与 `schema` 字段说明改为 `schema: 2` / `minAppVersion: 2.0.0`、5.4 改契约 v2 运行环境（19 个 `FW_*`、无位置参数、无损多选）、5.5 工具栏改 `FW_CONTEXT_FILE` 传递 AppleScript 上下文、6.3 调试日志改 JSONL；`DESIGN` 2.6 目录划分同步为 `logs/` + `contexts/`、3.3 元信息示例升 `schema: 2` 并注明按 6.7 同步、6.1 与 6.8 回写落地状态；6.5 补入三 case 实证的 `jq -c` 构建期/动作期查询命令与判读口径（`contextAgeMs` / `contextFallback` 一并验收 6.4 重采样）；`CHANGELOG` 新增「未发布（Unreleased）」v2.0.0 新增/变更/移除/升级提示。验收：`./scripts/release-notes.sh 1.6.0` 回归正常（输出从 `### 新增` 开始，未回归）；`./scripts/build.sh Debug` 与 `./scripts/build.sh Release` 均 **BUILD SUCCEEDED**；`xcodebuild test` **74 个测试、0 失败**；`git diff --check` 通过。代码侧仅存的 v1 关键词为 `schemaRejection` 提示文案、说明性注释与拒绝分支测试断言，属预期保留。
+- **T7 遗留（需用户操作，不阻塞代码与发版准备）**：真机三 case 实证与 T3 动作期重采样验收需在 Finder 分栏模式下各右键一次，按 `DESIGN.md` 6.5 的命令读 JSONL 原值，再把结论回写 `DESIGN.md` 6.2 层级定义、6.5 判定表与本节；本轮只完成查询命令准备与脚本级验证。**T8 发版按 fsd2 规则仍需用户确认后执行**（push / ff 合入 master / 打 tag）。
 
 # 3、待办与待决策清单
 
@@ -439,7 +441,7 @@
 - 不采用：全局 `CGEventTap` / 辅助功能监听（需辅助功能授权、常驻监听、AX 遍历定位点中的工具栏项，脆弱且与轻量定位冲突）；「两个按钮分别执行 / 弹菜单」零开发，但要写成两个插件。
 - 决策（2026-12-16）：记入待办，后续单独推进调研与开发；本轮不开发、不做实证。
 
-## 3.2、右键菜单上下文参数契约重构（状态：设计定稿，待开发；2026-12-16 登记）
+## 3.2、右键菜单上下文参数契约重构（状态：已实现 T1~T6，待真机实证与 v2.0.0 发版；2026-12-16 登记）
 
 - 背景：现有契约只向插件传「当前目录 + 选中项」扁平视图。扩展侧 `menuKind` 与 `targetedURL()` 原始值在「扩展 → IPC → 主 App → 脚本」链路中被丢弃；`FW_ENTRY` 无法区分构建期与动作期；`FW_SELECTED_PATHS` 以换行拼接、多路径有损；终端动作下 `FW_PLUGIN_DIR` 由 `bash=` 命令路径推导（如 `/bin/ls` 得到 `/bin`），语义漂移。因此「空白处 / 选中项 / 边栏显示不同菜单」「点中目标与选中项分离」「按插件或宿主版本分支」等需求无法实现。
 - 设计前提（2026-12-16 用户确认）：App 与插件仅本人使用，**不要求兼容现有插件**，优先考虑合理性与最佳实践；现有插件后续随契约改造。因契约破坏性变更，本次重构**发布 v2.0.0**；所有设计与实现都应是最佳设计，**不采用短期临时方案**（含一次性诊断代码）。仍属硬约束的是：`FW_` 前缀、构建期 2.5s / 单脚本 1.5s 时限、扩展沙箱只采集不富化、日志体积控制。
@@ -448,7 +450,7 @@
 - 预估改动：扩展 `menu(for:)` 与 request JSON、`Shared/FWIPC.swift`、`PluginService` 上下文结构体、`TerminalLaunchScript`、`PluginOutputParser`、内置模板、现有插件、断言测试与 `README` 5.4 / `DESIGN` 2.3、2.5。
 - 设计定稿（2026-12-16）：`DESIGN.md` 第 6 节；分支根 `.worktrees/feature/v2.0.0-contract/`。契约 v2 关键取舍：不再用位置参数传上下文、取消有损的多路径环境变量、多选一律读 `FW_CONTEXT_FILE`、`cwd` 兜底不允许空串、动作期由扩展在 action 中重采样而非复用构建期快照、分栏三 case 由结构化日志正式字段实证。
 
-## 3.3、运行日志按天保存（状态：设计定稿，待开发；2026-12-16 定稿）
+## 3.3、运行日志按天保存（状态：已实现 T4；保留期/分段大小自定义仍为待办；2026-12-16 定稿）
 
 - 决策（2026-12-16 用户）：日志改为按天保存，默认最多保留 7 天；取代现有 `run.log` 单文件 + 超过 1MB 轮转为 `run.log.1` 的机制。沿用「日志不脱敏」的既有决定。
 - **结构化 JSONL 定义**：每行是一个完整 JSON 对象（newline-delimited JSON），整个文件不是单个 JSON 文档、不加数组包裹与逗号；append-only 单行写入，崩溃最多损坏最后一行，且分段边界天然落在行边界上。每行含 `ts`/`phase`/`pluginId`/`requestId`/`context`（含 `menuKind`/`target`/`selected` 原值）/`action`/`status`/`output`/`truncated`/`summary`，既便于排查也承载上下文契约的实证数据。
@@ -461,7 +463,7 @@
 - **后续待办**：支持用户自定义保留天数与单文件大小（如 `settings.json` 增加 `logRetentionDays` / `logSegmentBytes`），本轮只登记、不开发。
 - 影响面：`PluginService.appendRunLog` 与 `logRotationSize`、`AppInfo.logFileURL`、`failureNode` / `notifyActionFailure` 的日志入口、`scripts/uninstall.sh --purge-config`、`README` 4.3、`DESIGN` 2.3。
 
-## 3.4、v2.0.0 发版与插件生态迁移（状态：待办；2026-12-16 登记）
+## 3.4、v2.0.0 发版与插件生态迁移（状态：生态迁移已实现 T5/T6，发版 T8 待用户确认；2026-12-16 登记）
 
 - 决策（2026-12-16 用户）：上下文契约破坏性变更，本次重构发布 **v2.0.0**。
 - 迁移清单：元信息 `schema` 升到 2 并让宿主按 schema 明确拒绝旧契约插件（给出可操作提示，不静默失效）；`minAppVersion: 2.0.0` 配合现有安装校验；内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件同步改造；`CHANGELOG.md` 写清 v1.6.0 → v2.0.0 的升级提示。
