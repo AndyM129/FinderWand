@@ -1,0 +1,108 @@
+import Foundation
+
+/// 契约 v2 的结构化上下文（DESIGN.md 6.2 / 6.3）
+///
+/// 一次「构建菜单」或「执行动作」对应一份上下文，由主 App 构造并序列化为 JSON 临时文件，
+/// 文件路径经 `FW_CONTEXT_FILE` 传给插件脚本；结构化信息以该 JSON 为准，
+/// `FW_*` 环境变量只是高频标量的便利视图。
+///
+/// 分层约定：`menuKind` / `target` / `phase` / `selected` / `entry` / `requestId` 为强保证项，
+/// `windowDir` / `appearance` / 文件属性为尽力而为；插件只对强保证项做关键分支。
+struct FWContext: Codable, Equatable {
+
+    /// 上下文契约版本，与插件元信息 `schema` 对齐
+    let schema: Int
+    let requestId: String
+    /// `build` / `action`
+    let phase: String
+    /// `contextMenu` / `toolbar`
+    let entry: String
+    /// `items` / `container` / `sidebar` / `toolbarItemMenu` / `unknown`
+    let menuKind: String
+    /// 被 Control-click 项目的路径；空白处右键时为 nil
+    let target: String?
+    let targetDir: String?
+    /// 目标路径不存在时为 nil（尽力而为，避免把「未知」误报成「不是目录」）
+    let targetIsDirectory: Bool?
+    /// 无损路径数组，取代 v1 以换行拼接的 `FW_SELECTED_PATHS`
+    let selected: [String]
+    let selectedCount: Int
+    let firstPath: String?
+    /// 绝不为空串：targetDir → windowDir → Home
+    let cwd: String
+    /// `targetDir` / `windowDir` / `home`
+    let cwdSource: String
+    let windowDir: String?
+    let appearance: String
+
+    /// 插件元信息与应用信息由主 App 在注入前补齐（契约 v2 的元信息层）
+    var plugin: PluginInfo?
+    var app: HostInfo?
+
+    struct PluginInfo: Codable, Equatable {
+        let id: String
+        let version: String?
+        let dir: String
+    }
+
+    struct HostInfo: Codable, Equatable {
+        let version: String
+        let channel: String
+        let configDir: String
+        let pluginsDir: String
+        let logPath: String
+    }
+
+    /// 从扩展侧 build / action 请求 JSON 构造上下文。
+    /// 只读 IPC 字段并做 O(1) 派生，不做异步富化或文件遍历。
+    init?(request: [String: Any]) {
+        guard let requestId = request[FWIPC.RequestKey.id] as? String else { return nil }
+
+        self.schema = 2
+        self.requestId = requestId
+        self.phase = request[FWIPC.RequestKey.phase] as? String ?? FWIPC.Phase.build
+        self.entry = request[FWIPC.RequestKey.entry] as? String ?? FWIPC.Entry.contextMenu
+        self.menuKind = request[FWIPC.RequestKey.menuKind] as? String ?? FWIPC.MenuKind.unknown
+        // NSNull / 缺字段都归为 nil：空白处右键没有「被点击的项目」
+        self.target = request[FWIPC.RequestKey.target] as? String
+        self.selected = request[FWIPC.RequestKey.selected] as? [String] ?? []
+        self.windowDir = request[FWIPC.RequestKey.windowDir] as? String
+        self.appearance = request[FWIPC.RequestKey.appearance] as? String ?? "light"
+
+        var isDirectory: ObjCBool = false
+        if let target, FileManager.default.fileExists(atPath: target, isDirectory: &isDirectory) {
+            self.targetIsDirectory = isDirectory.boolValue
+            self.targetDir = isDirectory.boolValue
+                ? target
+                : (target as NSString).deletingLastPathComponent
+        } else {
+            self.targetIsDirectory = nil
+            // 路径不存在时仍按「非目录」派生父目录，保证 cwd 有可用值
+            self.targetDir = target.map { ($0 as NSString).deletingLastPathComponent }
+        }
+
+        self.selectedCount = selected.count
+        self.firstPath = selected.first
+
+        if let targetDir, !targetDir.isEmpty {
+            self.cwd = targetDir
+            self.cwdSource = "targetDir"
+        } else if let windowDir, !windowDir.isEmpty {
+            self.cwd = windowDir
+            self.cwdSource = "windowDir"
+        } else {
+            self.cwd = FWIPC.realHomeDirectory
+            self.cwdSource = "home"
+        }
+    }
+
+    func jsonData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    static func decode(_ data: Data) throws -> FWContext {
+        try JSONDecoder().decode(FWContext.self, from: data)
+    }
+}

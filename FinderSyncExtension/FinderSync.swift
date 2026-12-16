@@ -66,8 +66,13 @@ class FinderSync: FIFinderSync {
 
         let selected = (FIFinderSyncController.default().selectedItemURLs() ?? []).map { $0.path }
         let currentDir = currentDirectoryPath()
+        // 契约 v2：原样保留被 Control-click 的目标，不再只推断成目录
+        let target = FIFinderSyncController.default().targetedURL()?.path
 
-        guard let items = requestMenuSpec(currentDir: currentDir, selected: selected) else {
+        guard let items = requestMenuSpec(currentDir: currentDir,
+                                          selected: selected,
+                                          menuKind: Self.menuKindName(menuKind),
+                                          target: target) else {
             // 无响应/超时：主 App 大概率未启动，给出引导，点击即启动主 App
             let launchItem = NSMenuItem(title: "请先启动 FinderWand（点击启动）",
                                         action: #selector(launchHostApp(_:)),
@@ -97,7 +102,10 @@ class FinderSync: FIFinderSync {
     // MARK: - 请求菜单规格
 
     /// 写构建请求、通知主 App、轮询响应，返回菜单项数组
-    private func requestMenuSpec(currentDir: String, selected: [String]) -> [[String: Any]]? {
+    private func requestMenuSpec(currentDir: String,
+                                 selected: [String],
+                                 menuKind: String,
+                                 target: String?) -> [[String: Any]]? {
         let containerData = URL(fileURLWithPath: NSHomeDirectory())
         let requestId = UUID().uuidString
 
@@ -106,10 +114,17 @@ class FinderSync: FIFinderSync {
         let requestURL = requestsDir.appendingPathComponent("\(requestId).json")
         let responseURL = responsesDir.appendingPathComponent("\(requestId).json")
 
+        // 契约 v2：把 menuKind 与 targetedURL() 原值带过 IPC，供主 App 构造 FWContext。
+        // currentDir 是 v1 过渡字段，T2 取消位置参数后移除。
         let request: [String: Any] = [
-            "id": requestId,
-            "currentDir": currentDir,
-            "selected": selected
+            FWIPC.RequestKey.id: requestId,
+            FWIPC.RequestKey.currentDir: currentDir,
+            FWIPC.RequestKey.selected: selected,
+            FWIPC.RequestKey.menuKind: menuKind,
+            FWIPC.RequestKey.target: target ?? NSNull(),
+            FWIPC.RequestKey.phase: FWIPC.Phase.build,
+            FWIPC.RequestKey.entry: FWIPC.Entry.contextMenu,
+            FWIPC.RequestKey.appearance: Self.isDarkAppearance ? "dark" : "light"
         ]
 
         do {
@@ -237,7 +252,7 @@ class FinderSync: FIFinderSync {
 
         do {
             try FileManager.default.createDirectory(at: actionsDir, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: ["actionId": actionId], options: [])
+            let data = try JSONSerialization.data(withJSONObject: [FWIPC.RequestKey.actionId: actionId], options: [])
             try data.write(to: actionsDir.appendingPathComponent("\(UUID().uuidString).json"), options: .atomic)
         } catch {
             NSLog("FinderWand 扩展: 写动作请求失败 \(error.localizedDescription)")
@@ -262,7 +277,19 @@ class FinderSync: FIFinderSync {
         }
     }
 
+    /// `FIMenuKind` → 契约 v2 的 `menuKind` 字符串（与 `DESIGN.md` 6.2 对齐）
+    private static func menuKindName(_ kind: FIMenuKind) -> String {
+        switch kind {
+        case .contextualMenuForItems: return FWIPC.MenuKind.items
+        case .contextualMenuForContainer: return FWIPC.MenuKind.container
+        case .contextualMenuForSidebar: return FWIPC.MenuKind.sidebar
+        case .toolbarItemMenu: return FWIPC.MenuKind.toolbarItemMenu
+        default: return FWIPC.MenuKind.unknown
+        }
+    }
+
     /// 推断「当前所在目录」：目标是目录则取目标，否则取其父目录
+    /// （v1 过渡：T2 起由主 App 的 `FWContext.cwd` 兜底规则取代）
     private func currentDirectoryPath() -> String {
         guard let targeted = FIFinderSyncController.default().targetedURL() else { return "" }
 

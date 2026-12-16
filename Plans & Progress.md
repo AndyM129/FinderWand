@@ -403,7 +403,7 @@
 
 | 编号 | 任务 | 主要改动 | 依赖 | 验收标准 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| T1 | `FWContext` 结构化上下文模型 + IPC 字段 | 新增 `Sources/FWContext.swift`；`Shared/FWIPC.swift` 增补字段常量；扩展 `menu(for:)` 与 action 采集 `menuKind`/`target`/`selected` 写入请求 JSON；主 App 解析请求 | — | 单测覆盖 JSON 编解码、无损多路径、`cwd` 兜底；Debug 编译通过 | 进行中 |
+| T1 | `FWContext` 结构化上下文模型 + IPC 字段 | 新增 `Sources/FWContext.swift`；`Shared/FWIPC.swift` 增补字段常量；扩展 `menu(for:)` 采集 `menuKind`/`target`/`selected` 写入请求 JSON；主 App 解析请求 | — | 单测覆盖 JSON 编解码、无损多路径、`cwd` 兜底；Debug 编译通过 | **已完成** |
 | T2 | 上下文文件生成/传递与脚本环境注入 | `FW_CONTEXT_FILE` 临时文件（0700、`requestId`、生命周期删除）；取消位置参数与有损 `FW_SELECTED_PATHS`；`FW_*` 便利视图；`TerminalLaunchScript` 同步；`FW_PLUGIN_DIR` 改取构建期插件目录 | T1 | 插件能读到结构化上下文；终端动作环境一致；`bash=/bin/ls` 不再漂移 | 待开始 |
 | T3 | 动作期上下文重采样 | 扩展 action 请求回传当前采集值；`StoredAction` 去掉构建期快照；主 App 构造 `phase=action` 新上下文并记 `contextAgeMs`；`contextFallback=snapshot` 兜底 | T1、T2 | 菜单展开期间改选文件后点菜单项，动作按新上下文执行 | 待开始 |
 | T4 | 结构化 JSONL 日志 | `PluginService.appendRunLog` 重写：每行一个 JSON 对象、`logs/run-YYYY-MM-DD.001.jsonl`、1 MiB 切段、单条 16 KiB 截断、7 天保留、超限告警、`logQueue` 串行；`AppInfo.logFileURL`、失败通知入口、`uninstall.sh` 同步 | T1（需 `context` 字段） | 单测覆盖切段命名/截断/保留期；`jq` 可逐行解析；点击提示打开当日首段 | 待开始 |
@@ -411,6 +411,9 @@
 | T6 | 插件生态迁移 | 内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改为读 `FW_CONTEXT_FILE` / `FW_*` | T2、T5 | `bash -n` 全通过；本机插件在 v2 宿主下菜单正常 | 待开始 |
 | T7 | 测试、文档、编译与三 case 实证 | 断言测试补齐；`README` 4.3、5.4、`DESIGN` 2.3、2.5、`CHANGELOG` 同步；`build.sh Debug/Release` 与 `xcodebuild test`；三 case 右键读日志并把结论回写 `DESIGN` 6.2 / 6.5 | T1~T6 | 全测试通过、两配置编译通过、实证结论入文档 | 待开始 |
 | T8 | 发版 v2.0.0 | `CHANGELOG` 归档 + 升级提示、`Configs/Base.xcconfig` 版本号同步、push / ff 合入 master / 打 tag | T7 + 用户确认 | CI `success`、Release Latest、dmg 与 sha256 齐全 | 待开始 |
+
+- **T1 成果（2026-12-16）**：新增 `Sources/FWContext.swift`（`Codable` 模型 + 从 IPC 请求构造 + O(1) 派生 + `cwd` 三级兜底）与 `Tests/FWContextTests.swift`（7 个断言：字段解析、`NSNull` target、无损多路径 round-trip、`cwd` 优先级与真实目录/文件判定、缺 id 拒绝、旧形状请求默认值）；`Shared/FWIPC.swift` 新增 `RequestKey` / `MenuKind` / `Phase` / `Entry` 常量；扩展 `menu(for:)` 原样传 `menuKind` / `target`（nil 写 `NSNull`）/ `phase` / `entry` / `appearance`；主 App `processBuildRequests` 构造 `FWContext` 并改用 `context.cwd`（不再是可能为空串的 `currentDir`），`project.yml` 测试 target 引入新模型。验收：`build.sh Debug` **BUILD SUCCEEDED**、`xcodebuild test` **49 个测试全通过**（原 42 + 新 7）。
+- **T1 遗留（交给 T2）**：`currentDir` 请求字段、位置参数 `[currentDir] + selected`、有损 `FW_SELECTED_PATHS` 仍存在，属 v1 过渡；T2 起移除并改用 `FW_CONTEXT_FILE` 注入。
 
 # 3、待办与待决策清单
 

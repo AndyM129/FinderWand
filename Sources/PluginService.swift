@@ -105,11 +105,15 @@ final class PluginService {
             guard
                 let data = try? Data(contentsOf: file),
                 let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let requestId = object["id"] as? String
+                let requestId = object[FWIPC.RequestKey.id] as? String,
+                let context = FWContext(request: object)
             else { continue }
 
-            let currentDir = object["currentDir"] as? String ?? ""
-            let selected = object["selected"] as? [String] ?? []
+            // 契约 v2：上下文由 FWContext 统一派生；T1 阶段旧流程仍以标量参数调用，
+            // T2 起改为写 FW_CONTEXT_FILE 并注入 FW_* 便利视图。
+            // 使用 context.cwd 而非 v1 的 currentDir：后者在空白处右键时可能为空串。
+            let currentDir = context.cwd
+            let selected = context.selected
 
             // 响应须在扩展放弃等待前写出，留出序列化与 IPC 的余量
             let deadline = created.addingTimeInterval(FWIPC.buildTimeout - responseMargin)
@@ -314,7 +318,7 @@ final class PluginService {
             guard
                 let data = try? Data(contentsOf: file),
                 let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let actionId = object["actionId"] as? Int,
+                let actionId = object[FWIPC.RequestKey.actionId] as? Int,
                 let stored = actions[actionId]
             else { continue }
 

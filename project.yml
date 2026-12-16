@@ -113,6 +113,7 @@ targets:
     sources:
       - path: Tests
       - path: Sources/PluginOutputParser.swift
+      - path: Sources/FWContext.swift
       - path: Sources/PluginMetadata.swift
       - path: Sources/ReleaseNotesView.swift
       - path: Sources/GitHubRepo.swift

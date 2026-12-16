@@ -47,6 +47,40 @@ enum FWIPC {
             .appendingPathComponent("action-requests", isDirectory: true)
     }
 
+    /// 契约 v2 的 build / action 请求字段键（扩展与主 App 共用，避免字符串不一致）
+    enum RequestKey {
+        static let id = "id"
+        static let menuKind = "menuKind"
+        static let target = "target"
+        static let selected = "selected"
+        static let phase = "phase"
+        static let entry = "entry"
+        static let appearance = "appearance"
+        static let windowDir = "windowDir"
+        static let actionId = "actionId"
+        /// v1 过渡字段：T2 取消位置参数后移除
+        static let currentDir = "currentDir"
+    }
+
+    /// `FIMenuKind` 在 IPC 中的字符串取值
+    enum MenuKind {
+        static let items = "items"
+        static let container = "container"
+        static let sidebar = "sidebar"
+        static let toolbarItemMenu = "toolbarItemMenu"
+        static let unknown = "unknown"
+    }
+
+    enum Phase {
+        static let build = "build"
+        static let action = "action"
+    }
+
+    enum Entry {
+        static let contextMenu = "contextMenu"
+        static let toolbar = "toolbar"
+    }
+
     /// IPC 根目录（位于扩展容器内）
     private static func ipcDirectory(containerDataDirectory: URL) -> URL {
         containerDataDirectory
