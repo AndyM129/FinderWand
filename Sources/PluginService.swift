@@ -129,6 +129,15 @@ final class PluginService {
                                                        context: context,
                                                        builtAt: created))
 
+            // 每次 build 请求写一条请求级日志，把 menuKind / target / selected 原值长期留存，
+            // 供 DESIGN.md 6.5 的分栏三 case 实证按 requestId 判读；不依赖插件是否失败。
+            // 与插件失败日志的区别：本条 summary 为 "build request"、level 为 info、无 pluginId。
+            appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build,
+                                        summary: "build request",
+                                        phase: FWIPC.Phase.build,
+                                        requestId: requestId,
+                                        context: context))
+
             // 契约 v2：结构化上下文由 FWContext 统一承载；脚本读 FW_CONTEXT_FILE，
             // 不再使用位置参数或有损的换行拼接环境变量。
             // 响应须在扩展放弃等待前写出，留出序列化与 IPC 的余量

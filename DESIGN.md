@@ -364,7 +364,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 - 实证操作（正式能力，T7 已备好查询；**结论仍待真机操作后回写本表与 6.2 层级定义**）：安装/启动 v2 开发版宿主并在 Finder 分栏模式下分别执行三个 case 各右键一次，然后按 `requestId` 逐个读日志原值：
   ```sh
   LOG=~/.config/FinderWand/logs/run-$(date +%F).001.jsonl
-  jq -c 'select(.event == "build") | {ts, requestId, menuKind: .context.menuKind, target: .context.target, selected: .context.selected, cwd: .context.cwd, cwdSource: .context.cwdSource}' "$LOG"
+  jq -c 'select(.event == "build" and (.pluginId == null)) | {ts, requestId, menuKind: .context.menuKind, target: .context.target, selected: .context.selected, cwd: .context.cwd, cwdSource: .context.cwdSource}' "$LOG"
   jq -c 'select(.event == "action") | {ts, requestId, contextAgeMs, contextFallback, menuKind: .context.menuKind, target: .context.target, selected: .context.selected}' "$LOG"
   ```
   判读：Case 1 看 `target` 是 null 还是被点目录、`selected` 是否为空；Case 2 看 `selected` 是否保留既有选中；Case 3 看 `target` 是否为 C、`selected` 是否收敛为 `[C]`。同时用 `contextAgeMs` / `contextFallback` 判断 6.4 的 action 重采样是否稳定可用；若出现 `contextFallback=snapshot`，需评估是否收紧兜底分支。结论以这三组日志原值为准，不用推断补写。
@@ -383,7 +383,8 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 - 失败提示与通知点击打开日志时，定位到当日首段；`scripts/uninstall.sh --purge-config` 清理整个 `logs/` 目录。
 - 后续可配置（本轮只登记、不开发）：`settings.json` 增加 `logRetentionDays` / `logSegmentBytes`。
 - 落地方式（T4）：`Sources/FWRunLog.swift` 提供 `FWRunLogRecord`（调用方构造）、`FWRunLog`（分段/截断/保留期/告警）与 `FWRunLogEvent` / `FWRunLogLevel`；`AppInfo.logFileURL` 取 `FWRunLog.currentLogURL`（当日首段）；`PluginService.appendRunLog(_:)` 在既有串行 `logQueue` 上调用 `FWRunLog.shared.append`。单文件上限与段数阈值可注入，便于单测覆盖切段与告警；`onCap` 闭包由宿主在 `start()` 注入系统通知，`logQueue` 同步做启动清理。
-- 日志调用点按阶段分流：`appendBuildLog` 写 `event=build` 并附构建期 `context` 原值（承载 6.5 三 case 实证数据）；`appendActionLog` 写 `event=action` / `terminal` / `failure` 并附动作期 `context`、`contextAgeMs`、`contextFallback`、`requestId`、`pluginId`、`action`。T3 暂写在 summary 文本里的新鲜度标记已升为结构化字段。
+- 日志调用点按阶段分流：每次 build 请求在 `processBuildRequests` 写一条**请求级** `event=build`（`level=info`、`summary="build request"`、无 `pluginId`），附构建期 `context` 原值，承载 6.5 三 case 实证数据；插件超时/非 0 退出由 `appendBuildLog` 另写 `event=build`（`level=warn`、带 `pluginId` 与 `output`），二者用 `pluginId` 是否为 null 区分。`appendActionLog` 写 `event=action` / `terminal` / `failure` 并附动作期 `context`、`contextAgeMs`、`contextFallback`、`requestId`、`pluginId`、`action`。T3 暂写在 summary 文本里的新鲜度标记已升为结构化字段。
+- 请求级日志是实证方案的必要前提：只在插件失败时写日志会导致三 case 右键后 `event=build` 无记录，`jq` 查询为空。该缺口由 T7 自测冒烟（模拟扩展写 build 请求 + 投递 Darwin 通知）发现并补齐。
 
 ## 6.7、兼容性与迁移
 
