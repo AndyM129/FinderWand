@@ -1,0 +1,46 @@
+name: Build Check
+
+# 触发方式：推送到主要分支时只编译 Release（不签名、不打包），
+# 用于本地漏跑 Release 编译、打 tag 发版之前提前发现编译问题。
+# 纯文档改动不触发；同一分支的旧运行被新推送取消，节省 macOS runner 分钟。
+on:
+  push:
+    branches: [master, "feature/**", "fix/**", "chore/**"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (Release, no signing)
+        run: |
+          xcodebuild \
+            -project FinderWand.xcodeproj \
+            -scheme FinderWand \
+            -configuration Release \
+            -destination "generic/platform=macOS" \
+            -derivedDataPath .build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet build

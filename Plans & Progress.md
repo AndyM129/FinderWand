@@ -169,6 +169,7 @@
     - 已修复（2026-07-19，方向 1 落地）：扩展的 CFBundleDisplayName 改为按 config 区分（Debug「Finder Wand Dev」/ Release「Finder Wand」），系统「登录项与扩展」里可区分 dev 与正式版扩展，避免误启用另一套导致 build 请求写入非运行 App 的容器而超时空菜单。实现方式：`project.yml` 为扩展新增自定义构建设置 `FW_EXT_DISPLAY_NAME`（Debug/Release 两套取值），扩展 `Info.plist` 与 `project.yml` 的 `info.properties` 均将 `CFBundleDisplayName` 改为 `$(FW_EXT_DISPLAY_NAME)`；不改 `PRODUCT_NAME`，避免影响 `PRODUCT_MODULE_NAME` 与 `NSExtensionPrincipalClass` 解析。Debug 编译校验 `BUILD SUCCEEDED`，产物内 appex `CFBundleDisplayName` 为「Finder Wand Dev」。方向 2/3/4/5 仍待办。
     - 已优化（2026-07-19，方向 5 落地）：降低 `menu(for:)` 同步等待时延。主 App 侧 `PluginService.buildNodes` 原为串行执行插件目录下每个 `.sh`（总耗时为各脚本之和，单个慢脚本会拖累后续），改为并行执行（`DispatchQueue(concurrent)` + `DispatchGroup`），结果按文件名顺序回填保证菜单顺序稳定；总耗时从「各脚本之和」降到「最慢的单个脚本」。`serialize`/`registerAction` 仍在原串行队列上执行，无并发写 `actions` 表的风险。Debug 编译校验 `BUILD SUCCEEDED`。方向 2/3 仍待办（方向 4 已由 M4 开机自启覆盖）。
     - 已优化（2026-07-19，方向 3 落地）：主 App 未运行时右键占位文案改为引导语。采用方案 1（不引入进程探测）：扩展 `menu(for:)` 按 `requestMenuSpec` 结果区分两种占位。请求无响应/超时（返回 nil，主 App 大概率未启动）显示「请先启动 Finder Wand」；主 App 有响应但无菜单项（返回空数组，在运行但无插件输出可显示项）显示「Finder Wand（无可用菜单）」。研究过的替代方案 2a（扩展内 `NSWorkspace.runningApplications` 查进程，沙箱下返回信息受裁剪、可靠性存疑）与 2b（主 App 写心跳文件、扩展读新鲜度，最准确但引入常驻定时器与新鲜度窗口）均未采用，理由是方案 1 已覆盖绝大多数场景且零额外常驻开销。Debug 编译校验 `BUILD SUCCEEDED`。方向 2 仍待办。
+  - 已补文档（2026-12-16，方向 2 落地）：`README.md` 3.2 新增第 4 条，说明正式使用只应启用与所运行 App 对应的一套扩展、两套扩展共存的成因与误启用后的表现（右键延迟 + 置灰占位）。至此方向 1/2/3/4/5 全部落地，M3 该组遗留无待办。
   - 已修复的打包缺陷（2026-07-18，v0.1.1 正式版「右键完全无菜单项」根因）：
     - 根因：`scripts/package-dmg.sh` 注入 Info.plist 后用 `codesign --force --deep --sign -` 重签，`--deep` 连带重签内嵌 Finder Sync 扩展并丢失其 entitlements（含 `com.apple.security.app-sandbox`）。Finder Sync 扩展必须沙箱，无沙箱权限被系统拒绝加载 → 右键无任何菜单。dev 用 `build.sh`（不重签）故正常。
     - 已本地复现确认：`--deep` 重签后 appex entitlements 变空。
@@ -230,7 +231,7 @@
   - v0.1.8 已整体验证通过：App 图标、菜单栏品牌图标、右键动态菜单（图标着色/禁用置灰/分隔线/终端执行/条件显示）均正常，未发现明显 bug。
 - 备注：示例插件 `~/.config/FinderWand/hello.sh` 由用户自行维护，未覆盖其内容。
 
-## 2.7、M6：插件元信息、目录化与分享安装（状态：v1.0.0 已发布，slice 1-5 完成；分享/安装留待后续版本）
+## 2.7、M6：插件元信息、目录化与分享安装（状态：已完成；slice 1-5 随 v1.0.0 发布，分享/安装由 M7 与 v1.1.0 落地）
 
 目标：为「插件分享与一键安装」打基础。引入插件元信息、把插件从「单文件 `.sh`」升级为「目录化插件」，并支持 `enabled` 启用开关。详细设计见 `DESIGN.md`。
 
@@ -250,7 +251,7 @@
 - 枚举逻辑改造：`PluginService.buildNodes` 由「列顶层 `*.sh`」改为「列插件文件夹 → 定位 `main.sh` → 读元信息判 `enabled` → 启用者并行执行」，按文件夹名排序；顶层散放 `.sh` 忽略。
 - 相对资源解析：`iconUrl` / `previewUrl` 的网络图与文件夹内相对图解析，含路径穿越校验。
 - `enabled` 开关：热路径按 `enabled=false` 跳过加载。
-- 分享/安装（后续）：插件导出/打包为文件夹、从来源一键安装，安装时 `id` 落盘文件夹名做文件系统安全与路径穿越校验、`minAppVersion` 版本校验。
+- 分享/安装（当时列为后续，已由 M7 与 v1.1.0 落地）：插件导出/打包为文件夹、从来源一键安装，安装时 `id` 落盘文件夹名做文件系统安全与路径穿越校验、`minAppVersion` 版本校验。
 - 迁移与文档：现有顶层 `example.sh` / `demo-*.sh` / `hello.sh` 迁入各自文件夹；在示例与文档中给出目录化插件样例与迁移说明。
 - 示例插件：提供一个符合目录化规范的完整示例插件（含元信息、预览图）。
 
@@ -288,8 +289,9 @@
 - M6/M7 规划内的能力（含 `iconUrl` / `previewUrl` 消费、分享导出、卸载）均已实现，暂无待办。
 - 2026-07-19，「新建插件」改为市场优先：优先走 `fetchFromMarket("TemplatePlugin")` 拉取最新模板，失败回退到内置 `Resources/TemplatePlugin`；两种来源统一放入插件目录（同名加时间戳后缀）。Debug `BUILD SUCCEEDED`。
 - 2026-07-19，准备发布 v1.1.0：1.0.0 之后的能力（三源安装、图标/详情/预览、导出、卸载、新建市场优先、通知错峰、可粘贴输入框）已归档为 `CHANGELOG.md` 的 v1.1.0；待合入 master 并打 tag 出正式包。
+- 状态校准（2026-12-16）：本节标题中的「分享/安装留待后续版本」与任务拆解里的「（后续）」是 2026-07-19 定稿时的记录，二者已由 M7（三源安装）与 v1.1.0 正式版落地；后续记录中的「待合入 master」也已于 v1.1.0 发版时完成。M6 无遗留待办。
 
-## 2.8、M7：插件市场按 ID 安装（状态：已实现，待运行验证）
+## 2.8、M7：插件市场按 ID 安装（状态：已完成，联调通过并随 v1.1.0 发布）
 
 目标：从插件市场公开仓库 `https://github.com/AndyM129/FinderWand-Plugins`（默认分支 `master`）按 id 安装插件到本地。详细设计见 `DESIGN.md` 第 4 节。
 
@@ -324,6 +326,7 @@
   - `MenuBarController`：三个入口 + 本地目录用 `NSOpenPanel`；结果处理与「备份后安装/覆盖安装/取消」冲突逻辑三源统一。
   - App 默认版本号提升为 1.0.0（`Base.xcconfig` 与 `project.yml`），便于本地安装要求 1.0.0+ 的插件。
   - 构建校验：Debug `BUILD SUCCEEDED`；插件市场按 id 安装已联调通过。
+- 状态校准（2026-12-16）：本节「待运行验证」「前提：市场仓库需为 Public」均为 2026-07-19 实现当时的记录。市场仓库 `AndyM129/FinderWand-Plugins` 现已公开、默认分支 `master`，按 id 安装与三源安装已联调通过并随 v1.1.0 发布。M7 无遗留待办。
 
 ## 2.9、M8：Finder 工具栏按钮与终端分屏（状态：已完成，随 v1.6.0 发布）
 
@@ -377,6 +380,13 @@
 - `CHANGELOG.md` 按既有惯例归档：未发布内容移入 `## 2.1、v1.6.0（2026-12-16，当前）`，历史版本与小节编号整体顺延一位，未发布节保留 `- 暂无。` 占位。
 - 提交 `chore: 发布 v1.6.0` 后推送分支、快进合入 master、推送轻量 tag `v1.6.0`，由 `.github/workflows/build-release.yml` 构建 `.dmg` 与 `.sha256` 并创建 Release；正文由 `scripts/release-notes.sh` 取自 CHANGELOG 对应一节。
 - 发版后修正（2026-12-16）：`scripts/release-notes.sh` 旧版只认 `## ` 标题、只去正文开头空行，导致 v1.6.0 Release 正文末尾多两个空行，且最后一版后若有 `# ` 一级标题会被带进正文。改为 `# ` / `## ` 都截断、END 里去首尾空行；本地用构造 CHANGELOG 验证一级标题边界、用线上 v1.6.0 正文（去掉 Full Changelog 行）比对一致。修正影响下一次发版，不改动已发布的 v1.6.0 Release。
+
+## 2.12、B 类工程/文档收尾（2026-12-16）
+
+- `1b3ddb9`（release-notes.sh 修复）已推送并快进合入 master；推送时检测到并发会话已完成该动作，本会话只核对本地 master、feature 分支与远端一致，未重复提交 / 合入。
+- 市场仓库 `AndyM129/FinderWand-Plugins`：`f09595e` 新增 `TerminalHere` 工具栏按钮示例插件（`main.sh` + `README.md`，`minAppVersion: 1.6.0`），README「现有插件」补列 `CurrentPath` 与 `TerminalHere`。
+- 文档状态校准：M6 标题与任务拆解、M7 标题、DESIGN 3.13「分享/安装待后续设计」均已改为闭合状态并附校准说明；M3 遗留「方向 2」落地为 `README.md` 3.2 第 4 条（正式使用只应启用对应的一套扩展）。
+- 新增 `.github/workflows/build-check.yml`：push 到主要分支时只编译 Release（不签名、不打包），`paths-ignore` 排除纯文档改动、`concurrency` 取消同分支旧运行；团队包建议项落地。
 
 # 3、待办与待决策清单
 

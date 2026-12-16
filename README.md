@@ -27,6 +27,7 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 1. 启动一次 FinderWand（菜单栏出现图标）。
 2. 打开「系统设置 → 通用 → 登录项与扩展 → 访达扩展」，勾选「FinderWand」。
 3. 若右键菜单访问「桌面/文档/下载」等受保护目录需要，请在「系统设置 → 隐私与安全性 → 完全磁盘访问」中为 FinderWand 授权（一次性设置，避免每次弹窗）。
+4. 正式使用只应启用与所运行 App 对应的一套扩展：Dev 版与正式版 bundle id 不同，两套 App + 两套扩展可共存；若启用的是「FinderWand-Dev」而运行的是正式版，dev 扩展会等待未运行的 dev App 响应，表现为右键菜单延迟且只有置灰占位项。开发期遗留的扩展请在「登录项与扩展」中取消勾选。
 
 # 4、使用
 
@@ -209,6 +210,7 @@ echo "在终端打开 | terminal=true split=vertical"
 - 更新版本号与 `CHANGELOG.md`（版本号遵循语义化版本，变更按「新增/变更/修复…」分类）。
 - 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`，GitHub Actions（`.github/workflows/build-release.yml`）会自动构建并发布正式版 Release（`.dmg`）。
 - 手动触发 workflow（`workflow_dispatch`）可发布 beta 预发布版本。
+- 推送检查：`.github/workflows/build-check.yml` 在推送到 `master` / `feature|fix|chore/**` 时只编译 Release（不签名、不打包），纯文档改动不触发、同一分支的旧运行自动取消；用于打 tag 之前发现 Release 配置编译问题。
 - 本地打包 `.dmg`：`scripts/package-dmg.sh`（本机因 TCC 限制 `hdiutil` 可能失败，正式产物以 CI 为准）。
 - 注：插件（默认 `~/.config/FinderWandPlugins/` 下）是独立仓库、独立版本，与 App 发版无关。
 
