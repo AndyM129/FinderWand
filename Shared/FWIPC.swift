@@ -58,6 +58,9 @@ enum FWIPC {
         static let appearance = "appearance"
         static let windowDir = "windowDir"
         static let actionId = "actionId"
+        /// 扩展在 action 中能否重新采集 `selectedItemURLs()`（DESIGN.md 6.4）
+        /// false 时主 App 退回构建期上下文并记 `contextFallback=snapshot`
+        static let resampled = "resampled"
     }
 
     /// `FIMenuKind` 在 IPC 中的字符串取值；`toolbar` 是自研启动器入口的独立语义

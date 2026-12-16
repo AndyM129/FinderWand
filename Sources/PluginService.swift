@@ -43,19 +43,32 @@ final class PluginService {
     /// 脚本在后台派生的子进程会继承输出管道，管道迟迟不关闭时不再等待，避免卡住调用方。
     private let outputDrainTimeout: TimeInterval = 0.2
 
-    /// actionId 计数与动作表（含点击时的上下文）
+    /// actionId 计数与动作表（只存菜单项规格，不存构建期上下文快照）
     private var nextActionId = 1
     private var actions: [Int: StoredAction] = [:]
 
+    /// 构建期菜单来源表：按 buildRequestId 有界保存，仅在 `contextFallback=snapshot` 分支取用
+    private var buildOrigins: [String: FWActionContext.Origin] = [:]
+
+    /// 单个构建期来源表的上限与裁剪后保留数（与动作表同在串行 queue 上读写）
+    private let buildOriginLimit = 64
+    private let buildOriginKeep = 32
+
     struct StoredAction {
         let action: PluginAction
-        /// 构建期上下文快照；T3 起由动作期重采样替换
-        let context: FWContext
+        /// 该菜单项所属的构建请求；工具栏入口没有扩展构建请求，为 nil
+        let buildRequestId: String?
         /// 构建期插件元信息（含 `FW_PLUGIN_DIR` 的正确来源），不随 `bash=` 命令路径漂移
         let plugin: FWContext.PluginInfo?
         /// 菜单项标题与所属插件名，用于失败通知
         let title: String
         let pluginName: String?
+    }
+
+    /// 一次动作执行的完整输入：菜单项规格 + 已解析的动作期上下文（可跨并发队列传递）
+    struct ActionInvocation {
+        let stored: StoredAction
+        let context: FWContext
     }
 
     /// 开始监听扩展的 Darwin 通知
@@ -112,6 +125,12 @@ final class PluginService {
                 let context = FWContext(request: object)
             else { continue }
 
+            // 记录本次菜单的构建期来源：只在扩展 action 中读不到采集值时作快照兜底，
+            // 并据构建时刻计算动作期 contextAgeMs。
+            rememberBuildOrigin(FWActionContext.Origin(buildRequestId: requestId,
+                                                       context: context,
+                                                       builtAt: created))
+
             // 契约 v2：结构化上下文由 FWContext 统一承载；脚本读 FW_CONTEXT_FILE，
             // 不再使用位置参数或有损的换行拼接环境变量。
             // 响应须在扩展放弃等待前写出，留出序列化与 IPC 的余量
@@ -139,6 +158,17 @@ final class PluginService {
                 let created = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
                 return (url, created)
             }
+    }
+
+    /// 有界保存构建期来源；只在串行 queue 上调用
+    private func rememberBuildOrigin(_ origin: FWActionContext.Origin) {
+        buildOrigins[origin.buildRequestId] = origin
+        if buildOrigins.count > buildOriginLimit {
+            let recent = buildOrigins.values
+                .sorted { $0.builtAt > $1.builtAt }
+                .prefix(buildOriginKeep)
+            buildOrigins = Dictionary(uniqueKeysWithValues: recent.map { ($0.buildRequestId, $0) })
+        }
     }
 
     /// 清理扩展超时后未被取走的响应文件，避免在扩展容器内堆积
@@ -304,7 +334,7 @@ final class PluginService {
                 dict["children"] = serialize(node.children, context: context)
             } else if let action = node.action, node.enabled {
                 dict["actionId"] = registerAction(StoredAction(action: action,
-                                                               context: context,
+                                                               buildRequestId: context.requestId,
                                                                plugin: node.pluginInfo,
                                                                title: node.title,
                                                                pluginName: node.pluginName))
@@ -350,34 +380,48 @@ final class PluginService {
                 let stored = actions[actionId]
             else { continue }
 
+            // 动作期上下文：以扩展在 action 中重采样的值为准；读不到时才退回构建期快照
+            let origin = stored.buildRequestId.flatMap { buildOrigins[$0] }
+            guard var actionContext = FWActionContext.resolve(actionRequest: object, origin: origin) else {
+                appendRunLog(summary: "action=\(actionId) 上下文重采样失败且无构建期上下文",
+                             status: -1, output: "contextFallback=snapshot 无可用快照")
+                continue
+            }
+            actionContext.plugin = stored.plugin
+            let invocation = ActionInvocation(stored: stored, context: actionContext)
+
+            if let fallback = actionContext.contextFallback {
+                appendRunLog(summary: "action=\(actionId) contextFallback=\(fallback) contextAgeMs=null",
+                             status: 0, output: "")
+            }
+
             // 动作表只在串行队列上读写；执行放到独立队列，避免耗时动作阻塞右键菜单构建
             actionQueue.async { [weak self] in
-                self?.execute(stored)
+                self?.execute(invocation)
             }
         }
     }
 
-    func execute(_ stored: StoredAction) {
+    func execute(_ invocation: ActionInvocation) {
+        let stored = invocation.stored
         switch stored.action {
         case .href(let urlString):
             if let url = URL(string: urlString) {
                 NSWorkspace.shared.open(url)
             }
-            appendRunLog(summary: "href=\(urlString)", status: 0, output: "")
+            appendActionLog(invocation, summary: "href=\(urlString)", status: 0, output: "")
 
         case .bash(let command):
-            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(stored.context.entry)"
+            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(invocation.context.entry)"
 
-            // 动作期上下文：在构建期上下文之上覆盖 phase；T3 起由扩展在 action 中重采样替换
-            var actionContext = stored.context
-            actionContext.phase = FWIPC.Phase.action
-            actionContext.plugin = stored.plugin
-
+            // 动作期上下文在 processActionRequests 中已由扩展重采样值构造完毕，
+            // 这里只为本次动作生成新的上下文文件，生命周期跟随脚本执行。
             let scriptContext: FWScriptEnvironment
             do {
-                scriptContext = try FWContextFile.make(actionContext)
+                scriptContext = try FWContextFile.make(invocation.context)
             } catch {
-                appendRunLog(summary: "上下文生成失败 \(summary)", status: -1, output: error.localizedDescription)
+                appendActionLog(invocation, summary: "上下文生成失败 \(summary)",
+                                status: -1, output: error.localizedDescription)
                 if command.notifyOnFailure {
                     notifyActionFailure(stored, status: -1, output: error.localizedDescription)
                 }
@@ -412,17 +456,18 @@ final class PluginService {
                     }
 
                     let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
-                    appendRunLog(summary: "terminal(\(driver.id))\(splitNote) \(summary)",
-                                 status: result.status,
-                                 output: result.status == 0 ? "已在\(driver.displayName)中打开" : result.output)
+                    appendActionLog(invocation,
+                                    summary: "terminal(\(driver.id))\(splitNote) \(summary)",
+                                    status: result.status,
+                                    output: result.status == 0 ? "已在\(driver.displayName)中打开" : result.output)
 
                     // 分屏要控制 Finder 与终端两个 App，最常见的失败是自动化授权被拒，没有提示时用户只会看到「点了没反应」
                     if result.status != 0, command.split != nil, command.notifyOnFailure {
                         notifyActionFailure(stored, status: result.status, output: result.output)
                     }
                 } catch {
-                    appendRunLog(summary: "terminal 一次性脚本生成失败 \(summary)", status: -1,
-                                 output: error.localizedDescription)
+                    appendActionLog(invocation, summary: "terminal 一次性脚本生成失败 \(summary)",
+                                    status: -1, output: error.localizedDescription)
                     if command.notifyOnFailure {
                         notifyActionFailure(stored, status: -1, output: error.localizedDescription)
                     }
@@ -433,13 +478,26 @@ final class PluginService {
                                  args: command.args,
                                  context: scriptContext,
                                  timeout: nil)
-                appendRunLog(summary: summary, status: result.status, output: result.output)
+                appendActionLog(invocation, summary: summary, status: result.status, output: result.output)
 
                 if result.status != 0, command.notifyOnFailure {
                     notifyActionFailure(stored, status: result.status, output: result.output)
                 }
             }
         }
+    }
+
+    /// 动作期日志统一携带新鲜度字段，供 6.5 的分栏实证与排障使用；
+    /// T4 的 JSONL 日志会把 `contextAgeMs` / `contextFallback` 升为结构化字段。
+    private func appendActionLog(_ invocation: ActionInvocation,
+                                 summary: String,
+                                 status: Int32,
+                                 output: String) {
+        let age = invocation.context.contextAgeMs.map(String.init) ?? "null"
+        let fallback = invocation.context.contextFallback.map { " contextFallback=\($0)" } ?? ""
+        appendRunLog(summary: "phase=action requestId=\(invocation.context.requestId) contextAgeMs=\(age)\(fallback) \(summary)",
+                     status: status,
+                     output: output)
     }
 
     /// 后台动作失败：发系统通知，点击打开 run.log

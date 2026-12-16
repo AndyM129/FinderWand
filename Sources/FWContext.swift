@@ -36,6 +36,11 @@ struct FWContext: Codable, Equatable {
     var cwdSource: String
     var windowDir: String?
     var appearance: String
+    /// 动作期上下文相对菜单构建时刻的间隔（毫秒）；无可用构建时刻或走快照兜底时为 nil
+    /// 仅存在于上下文 JSON，不进入 `FW_*` 便利视图（DESIGN.md 6.4）
+    var contextAgeMs: Int?
+    /// `snapshot` 表示扩展 action 中读不到采集值，已退回构建期上下文
+    var contextFallback: String?
 
     /// 插件元信息与应用信息由主 App 在注入前补齐（契约 v2 的元信息层）
     var plugin: PluginInfo?

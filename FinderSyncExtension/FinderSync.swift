@@ -64,13 +64,7 @@ class FinderSync: FIFinderSync {
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
         let menu = NSMenu(title: "")
 
-        let selected = (FIFinderSyncController.default().selectedItemURLs() ?? []).map { $0.path }
-        // 契约 v2：原样保留被 Control-click 的目标，不再只推断成目录
-        let target = FIFinderSyncController.default().targetedURL()?.path
-
-        guard let items = requestMenuSpec(selected: selected,
-                                          menuKind: Self.menuKindName(menuKind),
-                                          target: target) else {
+        guard let items = requestMenuSpec(menuKind: Self.menuKindName(menuKind)) else {
             // 无响应/超时：主 App 大概率未启动，给出引导，点击即启动主 App
             let launchItem = NSMenuItem(title: "请先启动 FinderWand（点击启动）",
                                         action: #selector(launchHostApp(_:)),
@@ -99,10 +93,24 @@ class FinderSync: FIFinderSync {
 
     // MARK: - 请求菜单规格
 
+    /// 采集扩展侧可见的上下文原值（DESIGN.md 6.2 / 6.4）
+    /// `menu(for:)` 与该菜单的 action 中调用同一函数，保证 build / action 字段语义一致。
+    /// `selectedItemURLs()` 返回 nil 表示本次读不到采集值；`targetedURL()` 为 nil 是空白右键的正常取值。
+    private static func sampledRequestFields() -> [String: Any] {
+        let controller = FIFinderSyncController.default()
+        let selected = controller.selectedItemURLs()
+
+        return [
+            FWIPC.RequestKey.selected: (selected ?? []).map { $0.path },
+            // 契约 v2：原样保留被 Control-click 的目标，不再只推断成目录
+            FWIPC.RequestKey.target: controller.targetedURL()?.path ?? NSNull(),
+            FWIPC.RequestKey.appearance: Self.isDarkAppearance ? "dark" : "light",
+            FWIPC.RequestKey.resampled: selected != nil
+        ]
+    }
+
     /// 写构建请求、通知主 App、轮询响应，返回菜单项数组
-    private func requestMenuSpec(selected: [String],
-                                 menuKind: String,
-                                 target: String?) -> [[String: Any]]? {
+    private func requestMenuSpec(menuKind: String) -> [[String: Any]]? {
         let containerData = URL(fileURLWithPath: NSHomeDirectory())
         let requestId = UUID().uuidString
 
@@ -111,16 +119,12 @@ class FinderSync: FIFinderSync {
         let requestURL = requestsDir.appendingPathComponent("\(requestId).json")
         let responseURL = responsesDir.appendingPathComponent("\(requestId).json")
 
-        // 契约 v2：把 menuKind 与 targetedURL() 原值带过 IPC，供主 App 构造 FWContext
-        let request: [String: Any] = [
-            FWIPC.RequestKey.id: requestId,
-            FWIPC.RequestKey.selected: selected,
-            FWIPC.RequestKey.menuKind: menuKind,
-            FWIPC.RequestKey.target: target ?? NSNull(),
-            FWIPC.RequestKey.phase: FWIPC.Phase.build,
-            FWIPC.RequestKey.entry: FWIPC.Entry.contextMenu,
-            FWIPC.RequestKey.appearance: Self.isDarkAppearance ? "dark" : "light"
-        ]
+        // 契约 v2：把 menuKind 与采集原值带过 IPC，供主 App 构造 FWContext
+        var request = Self.sampledRequestFields()
+        request[FWIPC.RequestKey.id] = requestId
+        request[FWIPC.RequestKey.menuKind] = menuKind
+        request[FWIPC.RequestKey.phase] = FWIPC.Phase.build
+        request[FWIPC.RequestKey.entry] = FWIPC.Entry.contextMenu
 
         do {
             try FileManager.default.createDirectory(at: requestsDir, withIntermediateDirectories: true)
@@ -237,18 +241,27 @@ class FinderSync: FIFinderSync {
 
     // MARK: - 执行动作
 
-    /// 点击可执行项：携带 actionId 通知主 App 执行
+    /// 点击可执行项：在该菜单的 action 中重新采集上下文，携带 actionId 通知主 App 执行
+    /// Apple 文档明确 `targetedURL()` / `selectedItemURLs()` 在 `menu(for:)` 或该菜单的 action 中有效。
     @objc func runAction(_ sender: NSMenuItem) {
         let actionId = sender.tag
         guard actionId != 0 else { return }
 
         let containerData = URL(fileURLWithPath: NSHomeDirectory())
         let actionsDir = FWIPC.actionRequestsDirectory(containerDataDirectory: containerData)
+        let requestId = UUID().uuidString
+
+        // 契约 v2：动作期上下文以本次重采样为准，构建期快照只作 fallback（见 DESIGN.md 6.4）
+        var request = Self.sampledRequestFields()
+        request[FWIPC.RequestKey.id] = requestId
+        request[FWIPC.RequestKey.actionId] = actionId
+        request[FWIPC.RequestKey.phase] = FWIPC.Phase.action
+        request[FWIPC.RequestKey.entry] = FWIPC.Entry.contextMenu
 
         do {
             try FileManager.default.createDirectory(at: actionsDir, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: [FWIPC.RequestKey.actionId: actionId], options: [])
-            try data.write(to: actionsDir.appendingPathComponent("\(UUID().uuidString).json"), options: .atomic)
+            let data = try JSONSerialization.data(withJSONObject: request, options: [])
+            try data.write(to: actionsDir.appendingPathComponent("\(requestId).json"), options: .atomic)
         } catch {
             NSLog("FinderWand 扩展: 写动作请求失败 \(error.localizedDescription)")
             return

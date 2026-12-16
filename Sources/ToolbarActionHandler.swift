@@ -40,8 +40,16 @@ final class ToolbarActionHandler: NSObject {
     end tell
     """
 
+    /// 一次工具栏点击的来源信息：上下文、插件信息与插件运行起点（菜单构建时刻）
+    private struct ToolbarOrigin {
+        let context: FWContext
+        let plugin: FWContext.PluginInfo?
+        let pluginName: String
+        let builtAt: Date
+    }
+
     /// 当前弹出菜单对应的上下文（菜单项点击时取用）
-    private var popupContext: (context: FWContext, plugin: FWContext.PluginInfo?, pluginName: String)?
+    private var popupContext: ToolbarOrigin?
 
     /// 开始监听启动器通知，并处理「宿主由启动器拉起」时带来的那次点击
     func start() {
@@ -88,6 +96,7 @@ final class ToolbarActionHandler: NSObject {
 
     private func buildAndRun(plugin: PluginService.InstalledPlugin, name: String) {
         let service = PluginService.shared
+        let builtAt = Date()
         let context = readFinderContext()
         if let error = context.error {
             service.appendRunLog(summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败", status: -1, output: error)
@@ -139,16 +148,18 @@ final class ToolbarActionHandler: NSObject {
                         pluginName: name,
                         pluginInfo: pluginInfo)
 
+        let origin = ToolbarOrigin(context: baseContext, plugin: pluginInfo, pluginName: name, builtAt: builtAt)
+
         switch ToolbarResolution(nodes) {
         case .none:
             UserNotifier.notify(title: "FinderWand", body: "插件「\(name)」当前没有可用的操作")
 
         case .execute(let node):
-            run(node, context: baseContext, pluginInfo: pluginInfo, pluginName: name)
+            run(node, origin: origin)
 
         case .menu(let items):
             DispatchQueue.main.async {
-                self.popUpMenu(items, context: baseContext, pluginInfo: pluginInfo, pluginName: name)
+                self.popUpMenu(items, origin: origin)
             }
         }
     }
@@ -169,20 +180,22 @@ final class ToolbarActionHandler: NSObject {
         return FWContext(request: request)
     }
 
-    /// 以工具栏触发方式执行菜单项
-    private func run(_ node: MenuNode,
-                     context: FWContext,
-                     pluginInfo: FWContext.PluginInfo?,
-                     pluginName: String) {
+    /// 以工具栏触发方式执行菜单项：点击时已读过 Finder 上下文，直接标 `phase=action`
+    private func run(_ node: MenuNode, origin: ToolbarOrigin) {
         guard let action = node.action else { return }
 
+        var actionContext = origin.context
+        actionContext.plugin = origin.plugin
+        actionContext = FWActionContext.toolbar(context: actionContext, builtAt: origin.builtAt)
+
         let stored = PluginService.StoredAction(action: action,
-                                                context: context,
-                                                plugin: pluginInfo,
-                                                title: node.title,
-                                                pluginName: pluginName)
+                                               buildRequestId: nil,
+                                               plugin: origin.plugin,
+                                               title: node.title,
+                                               pluginName: origin.pluginName)
+        let invocation = PluginService.ActionInvocation(stored: stored, context: actionContext)
         PluginService.shared.actionQueue.async {
-            PluginService.shared.execute(stored)
+            PluginService.shared.execute(invocation)
         }
     }
 
@@ -213,11 +226,8 @@ final class ToolbarActionHandler: NSObject {
 
     // MARK: - 弹出菜单
 
-    private func popUpMenu(_ nodes: [MenuNode],
-                           context: FWContext,
-                           pluginInfo: FWContext.PluginInfo?,
-                           pluginName: String) {
-        popupContext = (context, pluginInfo, pluginName)
+    private func popUpMenu(_ nodes: [MenuNode], origin: ToolbarOrigin) {
+        popupContext = origin
         let menu = NSMenu()
         menu.autoenablesItems = false
         append(nodes, to: menu)
@@ -326,8 +336,8 @@ final class ToolbarActionHandler: NSObject {
     }
 
     @objc private func menuItemClicked(_ sender: NSMenuItem) {
-        guard let node = sender.representedObject as? MenuNode, let context = popupContext else { return }
+        guard let node = sender.representedObject as? MenuNode, let origin = popupContext else { return }
 
-        run(node, context: context.context, pluginInfo: context.plugin, pluginName: context.pluginName)
+        run(node, origin: origin)
     }
 }
