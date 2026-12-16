@@ -395,6 +395,23 @@
 - 日志策略按用户决策修订：每行一个 JSON 对象；只限单文件 1 MiB、无单日上限、零填充序号 `.001.jsonl`、7 天保留、单条 16 KiB 截断、超限告警不丢日志。此前「单日 5 MiB / 超限停止记录」建议值作废。
 - 本轮只做设计定稿，未改代码、未 push、未发版。
 
+## 2.14、v2.0.0 实现任务拆解（2026-12-16）
+
+- 目的：把 `DESIGN.md` 第 6 节定稿拆成可逐项推进、可跨对话交接的任务，避免换对话后迷失。**每完成一项即更新本表状态列**，并同步 AI 笔记库 Topic「v2.0.0-升级重构&开发」handoff 第 10 节 checkbox。
+- 分支根 `.worktrees/feature/v2.0.0-contract/`；基线 `origin/master`；Topic `2026-12-16_17-07-14_v2.0.0-升级重构&开发`（分支根 `.agents-vault.yml` 已绑定）。
+- 顺序原则：T1→T2→T3 建立上下文链路；T4 日志骨架相对独立但与 T1/T2 共用入口；T5、T6 依赖 T2 环境变量定案；T7 收尾验证；T8 需用户确认后才执行。
+
+| 编号 | 任务 | 主要改动 | 依赖 | 验收标准 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| T1 | `FWContext` 结构化上下文模型 + IPC 字段 | 新增 `Sources/FWContext.swift`；`Shared/FWIPC.swift` 增补字段常量；扩展 `menu(for:)` 与 action 采集 `menuKind`/`target`/`selected` 写入请求 JSON；主 App 解析请求 | — | 单测覆盖 JSON 编解码、无损多路径、`cwd` 兜底；Debug 编译通过 | 进行中 |
+| T2 | 上下文文件生成/传递与脚本环境注入 | `FW_CONTEXT_FILE` 临时文件（0700、`requestId`、生命周期删除）；取消位置参数与有损 `FW_SELECTED_PATHS`；`FW_*` 便利视图；`TerminalLaunchScript` 同步；`FW_PLUGIN_DIR` 改取构建期插件目录 | T1 | 插件能读到结构化上下文；终端动作环境一致；`bash=/bin/ls` 不再漂移 | 待开始 |
+| T3 | 动作期上下文重采样 | 扩展 action 请求回传当前采集值；`StoredAction` 去掉构建期快照；主 App 构造 `phase=action` 新上下文并记 `contextAgeMs`；`contextFallback=snapshot` 兜底 | T1、T2 | 菜单展开期间改选文件后点菜单项，动作按新上下文执行 | 待开始 |
+| T4 | 结构化 JSONL 日志 | `PluginService.appendRunLog` 重写：每行一个 JSON 对象、`logs/run-YYYY-MM-DD.001.jsonl`、1 MiB 切段、单条 16 KiB 截断、7 天保留、超限告警、`logQueue` 串行；`AppInfo.logFileURL`、失败通知入口、`uninstall.sh` 同步 | T1（需 `context` 字段） | 单测覆盖切段命名/截断/保留期；`jq` 可逐行解析；点击提示打开当日首段 | 待开始 |
+| T5 | `schema: 2` 与旧插件明确拒绝 | `PluginMetadata` 升 schema 并校验；宿主对 schema ≠ 2 给可操作提示，不静默失效；`minAppVersion: 2.0.0` 配合安装校验 | T2 | 单测覆盖拒绝分支与提示文案 | 待开始 |
+| T6 | 插件生态迁移 | 内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改为读 `FW_CONTEXT_FILE` / `FW_*` | T2、T5 | `bash -n` 全通过；本机插件在 v2 宿主下菜单正常 | 待开始 |
+| T7 | 测试、文档、编译与三 case 实证 | 断言测试补齐；`README` 4.3、5.4、`DESIGN` 2.3、2.5、`CHANGELOG` 同步；`build.sh Debug/Release` 与 `xcodebuild test`；三 case 右键读日志并把结论回写 `DESIGN` 6.2 / 6.5 | T1~T6 | 全测试通过、两配置编译通过、实证结论入文档 | 待开始 |
+| T8 | 发版 v2.0.0 | `CHANGELOG` 归档 + 升级提示、`Configs/Base.xcconfig` 版本号同步、push / ff 合入 master / 打 tag | T7 + 用户确认 | CI `success`、Release Latest、dmg 与 sha256 齐全 | 待开始 |
+
 # 3、待办与待决策清单
 
 ## 3.1、工具栏按钮「修饰键分流」（状态：未开始，待办；2026-12-16 登记）
