@@ -325,7 +325,7 @@
   - App 默认版本号提升为 1.0.0（`Base.xcconfig` 与 `project.yml`），便于本地安装要求 1.0.0+ 的插件。
   - 构建校验：Debug `BUILD SUCCEEDED`；插件市场按 id 安装已联调通过。
 
-## 2.9、M8：Finder 工具栏按钮与终端分屏（状态：已实现，开发版自测通过，待用户验收）
+## 2.9、M8：Finder 工具栏按钮与终端分屏（状态：已完成，随 v1.6.0 发布）
 
 目标：插件可声明用于 Finder 工具栏，一个插件一个按钮，点击执行插件；宿主提供「打开终端 + cd + 与 Finder 窗口等分屏幕」的通用能力。详细设计见 `DESIGN.md` 第 5 节。
 
@@ -368,7 +368,14 @@
 - 实证（走真实按钮 → 宿主 → osascript 链路）：iTerm 分屏 `exit=0`、脚本自删、截屏确认只有干净提示符；带 `bash=/bin/ls param0=-la` 的场景 `exit=0`、屏幕只有 `ls` 输出，无 `cd`/`FW_*`/命令文本；系统终端分支初次报 `不能获得 POSIX file ... (-1728)`，改为在 tell 之外先 `(POSIX file scriptPath) as alias` 后 `exit=0`，窗口只有一行 Terminal.app 自回显的脚本路径。
 - 已知差异：Terminal.app 打开 `.command` 时会自行显示 `…fw-xxx.command ; exit;`（不含 `cd`、`FW_*`、命令与参数），iTerm 完全无回显；未用 clear 消除，避免重新引入闪烁。
 - 副作用与恢复：验证时临时把 `pluginsDirectory` 指向测试目录，宿主启动同步按「插件已不存在」把两个按钮移入废纸篓；已用同名占位按钮触发 `sync` 原地重建，签名串、自定义图标与 `codesign --verify` 均与之前一致，并 `killall Finder` 刷新。
-- 验证：`BUILD SUCCEEDED`；`xcodebuild test` 42 个测试全通过（新增 9 个脚本生成、驱动片段、终端 id 与路径解析断言）。改动按三个提交保存；push / 合入 master / 发版仍需用户确认。
+- 验证：`BUILD SUCCEEDED`；`xcodebuild test` 42 个测试全通过（新增 9 个脚本生成、驱动片段、终端 id 与路径解析断言）。改动按三个提交保存；push / 合入 master / 发版已获用户授权，见 2.11。
+
+## 2.11、v1.6.0 发版（2026-12-16）
+
+- 用户授权 push、合入 master 并发布正式版。发版前核对：`git fetch` 后远端 `master` 仍为 v1.5.2，`gh release list` 最新为 v1.5.2，无并发发版；`feature/finder-toolbar` 基于 `origin/master` 领先 6 个提交、工作区干净。
+- 发版前本地跑 Release 配置编译；`./scripts/release-notes.sh 1.6.0` 输出非空且含完整新增/变更条目（额外补一条插件目录迁移的升级提示）。
+- `CHANGELOG.md` 按既有惯例归档：未发布内容移入 `## 2.1、v1.6.0（2026-12-16，当前）`，历史版本与小节编号整体顺延一位，未发布节保留 `- 暂无。` 占位。
+- 提交 `chore: 发布 v1.6.0` 后推送分支、快进合入 master、推送轻量 tag `v1.6.0`，由 `.github/workflows/build-release.yml` 构建 `.dmg` 与 `.sha256` 并创建 Release；正文由 `scripts/release-notes.sh` 取自 CHANGELOG 对应一节。
 
 # 3、待办与待决策清单
 
