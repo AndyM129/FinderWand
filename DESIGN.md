@@ -278,12 +278,12 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - 主 App 侧定义统一的 `FWContext`（Swift `Codable`）：每次构建请求或动作执行构造一次，序列化为 JSON 临时文件，文件路径通过 `FW_CONTEXT_FILE` 传入脚本。**结构化信息以 JSON 为准**；高频标量另以 `FW_*` 环境变量给出，仅作便利视图，不承载数组、可空值或富化属性。
 - 链路：扩展 `menu(for:)` 采集 `menuKind` / `targetedURL()` / `selectedItemURLs()` → IPC request JSON → 主 App 构造 `FWContext` 并写上下文文件 → 并行执行插件脚本（`phase=build`）→ 解析菜单规格 → 用户点击时扩展在 action 中重新采集并回传 → 主 App 构造动作期 `FWContext`（`phase=action`）→ 执行动作。
-- 上下文文件生命周期：跟随单次构建请求 / 动作执行，执行结束后删除；生成在 App 配置目录的临时子目录，文件名带 `requestId`，0700 由宿主创建、脚本只读。上下文文件不进 `run.log`。
+- 上下文文件生命周期：跟随单次脚本执行，执行结束后删除；生成在 App 配置目录的 `contexts/` 临时子目录（目录 0700、文件 0600，脚本以同一用户运行只读），文件名 `ctx-<requestId>-<UUID>.json` 带 `requestId` 且由 UUID 保证唯一（同一次构建请求有多个插件上下文）。构建期与后台动作由宿主 `defer` 删除；终端动作由一次性 `.command` 脚本结束时删除，`FWContextFile.cleanupStale()` 在启动与每次生成时清 10 分钟以上残留兜底。上下文文件不进运行日志。
 - 字段分层（**插件只对强保证项做关键分支**）：
 
 | 层 | 字段（JSON 内 camelCase） | 定义与来源 |
 | --- | --- | --- |
-| 强保证 | `menuKind` | `items` / `container` / `sidebar` / `toolbarItemMenu`，来自 `FIMenuKind` |
+| 强保证 | `menuKind` | `items` / `container` / `sidebar` / `toolbarItemMenu`（来自 `FIMenuKind`）；`toolbar` 是自研启动器入口的独立语义 |
 | 强保证 | `target` | 被 Control-click 项目的 URL 字符串，**可为 null**（空白处无被点项目） |
 | 强保证 | `phase` | `build`（构建菜单）/ `action`（执行命令） |
 | 强保证 | `selected` | 结构化路径数组，无损编码；取代 `FW_SELECTED_PATHS` 的换行拼接 |
@@ -302,7 +302,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - **不再用位置参数传递上下文**：v2 不传 `$1 = 当前目录`、`$2..$n = 选中项`，也不再有 `[ "$1" = "--action" ]` 这类与上下文语义冲突的 workaround。位置参数留给插件自定义用途（宿主不注入）。
 - 环境变量（便利视图，缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID`、`FW_PLUGIN_VERSION`、`FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。
-- **不提供有损的多路径环境变量**：多选一律从 `FW_CONTEXT_FILE` 的 `selected` 数组读取。取消 `FW_SELECTED_PATHS`（换行拼接，路径含换行即歧义）与由 `bash=` 命令路径推导 `FW_PLUGIN_DIR` 的做法（现状 `bash=/bin/ls` 会得到 `/bin`）；`FW_PLUGIN_DIR` 一律取构建期插件目录。
+- **不提供有损的多路径环境变量**：多选一律从 `FW_CONTEXT_FILE` 的 `selected` 数组读取。取消 `FW_SELECTED_PATHS`（换行拼接，路径含换行即歧义）与由 `bash=` 命令路径推导 `FW_PLUGIN_DIR` 的做法（现状 `bash=/bin/ls` 会得到 `/bin`）；`FW_PLUGIN_DIR` 一律取构建期插件目录。`FW_FIRST_PATH` 是单个路径标量而非拼接结果，路径自身含换行时值仍可含换行且无歧义，但需无损遍历时应读 JSON。
 - 上下文 JSON 示例：
 
 ```json
@@ -328,6 +328,8 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 ```
 
 - 运行环境变量沿用：`LC_CTYPE=UTF-8` 兜底、继承宿主 GUI 环境。**不默认注入用户 PATH**：注入会牺牲可复现性；插件需要 Homebrew 等工具时在自身脚本里显式设定，或后续作为可选开关评估。
+- 落地方式（T2）：宿主用 `FWContextFile.make` 写上下文文件，得到 `FWScriptEnvironment`（上下文 + 文件路径）；`PluginService.run` 把 `FWContextFile.environment(...)` 的全部便利视图并入子进程环境，并以 `context.cwd` 设置工作目录；宿主内部的 osascript 调用传 `nil`，不注入插件上下文。构建期与动作期共用同一注入函数，保证两条路径环境一致。
+- 终端动作由 `TerminalLaunchScript.contents` 把同一份便利视图 `export` 给命令进程，命令文本与 `FW_*` 赋值仍写在一次性脚本内（零回显）；脚本结束时删除上下文文件、自删，并在 `exec` 登录 shell 前 `unset` 全部键，不污染用户终端环境。
 
 ## 6.4、动作期上下文新鲜度
 

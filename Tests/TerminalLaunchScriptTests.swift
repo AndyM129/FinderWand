@@ -3,22 +3,37 @@ import XCTest
 /// 终端一次性脚本、驱动注册表与路径解析的生成断言（不实际启动终端）
 final class TerminalLaunchScriptTests: XCTestCase {
 
+    private let sampleEnvironment: [String: String] = [
+        "FW_CONTEXT_FILE": "/tmp/fw-context.json",
+        "FW_PHASE": "action",
+        "FW_ENTRY": "toolbar",
+        "FW_MENU_KIND": "toolbar",
+        "FW_PLUGIN_ID": "Demo",
+        "FW_PLUGIN_DIR": "/Users/a/Plugins/Demo"
+    ]
+
     func testScriptContainsCommandButNeverEchoesIt() {
         let script = TerminalLaunchScript.contents(path: "/bin/ls",
                                                    args: ["-la"],
+                                                   environment: sampleEnvironment,
                                                    currentDir: "/Users/a/b",
-                                                   selected: ["/Users/a/b/f"],
-                                                   entry: "toolbar")
+                                                   contextFile: "/tmp/fw-context.json")
 
         XCTAssertTrue(script.hasPrefix("#!/bin/zsh\n"))
         XCTAssertTrue(script.contains("cd '/Users/a/b' || true"))
-        XCTAssertTrue(script.contains("FW_CURRENT_DIR='/Users/a/b'"))
-        XCTAssertTrue(script.contains("FW_SELECTED_PATHS='/Users/a/b/f'"))
-        XCTAssertTrue(script.contains("FW_PLUGIN_DIR='/bin'"))
-        XCTAssertTrue(script.contains("FW_ENTRY='toolbar'"))
+        XCTAssertTrue(script.contains("export FW_CONTEXT_FILE='/tmp/fw-context.json'"))
+        XCTAssertTrue(script.contains("export FW_PHASE='action'"))
+        XCTAssertTrue(script.contains("export FW_ENTRY='toolbar'"))
+        XCTAssertTrue(script.contains("export FW_PLUGIN_DIR='/Users/a/Plugins/Demo'"))
         XCTAssertTrue(script.contains("'/bin/ls' '-la'"))
         XCTAssertTrue(script.contains("rm -f -- \"$0\""))
+        XCTAssertTrue(script.contains("rm -f -- '/tmp/fw-context.json'"))
+        XCTAssertTrue(script.contains("unset FW_CONTEXT_FILE"))
         XCTAssertTrue(script.contains("exec \"${SHELL:-/bin/zsh}\" -l"))
+        // v1 的扁平视图已取消；FW_PLUGIN_DIR 不再由 bash= 路径推导
+        XCTAssertFalse(script.contains("FW_CURRENT_DIR"))
+        XCTAssertFalse(script.contains("FW_SELECTED_PATHS"))
+        XCTAssertFalse(script.contains("FW_PLUGIN_DIR='/bin'"))
         // 清屏与「模拟键入」用的续行格式都不再出现
         XCTAssertFalse(script.contains("clear"))
         XCTAssertFalse(script.contains("\\\n"))
@@ -26,12 +41,14 @@ final class TerminalLaunchScriptTests: XCTestCase {
 
     func testTerminalOnlyScriptJustChangesDirectory() {
         let script = TerminalLaunchScript.contents(path: "", args: [],
+                                                   environment: ["FW_PHASE": "action"],
                                                    currentDir: "/Users/a/b",
-                                                   selected: [], entry: "toolbar")
+                                                   contextFile: nil)
 
         XCTAssertTrue(script.contains("cd '/Users/a/b' || true"))
-        XCTAssertFalse(script.contains("FW_CURRENT_DIR"))
         XCTAssertFalse(script.contains("'/bin/"))
+        XCTAssertFalse(script.contains("rm -f -- '/tmp"))
+        XCTAssertTrue(script.contains("unset FW_CONTEXT_FILE"))
         XCTAssertTrue(script.contains("exec \"${SHELL:-/bin/zsh}\" -l"))
     }
 
@@ -39,15 +56,19 @@ final class TerminalLaunchScriptTests: XCTestCase {
         XCTAssertEqual(TerminalLaunchScript.shellQuote("/Users/a/it's"), "'/Users/a/it'\\''s'")
 
         let script = TerminalLaunchScript.contents(path: "/bin/echo", args: ["a'b"],
+                                                   environment: ["FW_TARGET_PATH": "/Users/a/it's"],
                                                    currentDir: "/Users/a/it's",
-                                                   selected: [], entry: "contextMenu")
+                                                   contextFile: "/Users/a/it's/ctx.json")
         XCTAssertTrue(script.contains("cd '/Users/a/it'\\''s' || true"))
+        XCTAssertTrue(script.contains("export FW_TARGET_PATH='/Users/a/it'\\''s'"))
         XCTAssertTrue(script.contains("'/bin/echo' 'a'\\''b'"))
+        XCTAssertTrue(script.contains("rm -f -- '/Users/a/it'\\''s/ctx.json'"))
     }
 
     func testScriptFileIsExecutableAndSelfDeleting() throws {
         let url = try TerminalLaunchScript.make(path: "/bin/echo", args: ["ok"],
-                                                currentDir: "", selected: [], entry: "toolbar")
+                                                environment: sampleEnvironment,
+                                                currentDir: "", contextFile: nil)
         defer { try? FileManager.default.removeItem(at: url) }
 
         XCTAssertEqual(url.pathExtension, "command")

@@ -11,29 +11,31 @@ import Foundation
 struct FWContext: Codable, Equatable {
 
     /// 上下文契约版本，与插件元信息 `schema` 对齐
-    let schema: Int
-    let requestId: String
+    /// 基础字段声明为 var：动作期上下文在构建期上下文之上覆盖 `phase` / `requestId` 等字段，
+    /// 元信息层与插件信息在构造完成、写文件前补齐（见 `FWContextFile.make`）。
+    var schema: Int
+    var requestId: String
     /// `build` / `action`
-    let phase: String
+    var phase: String
     /// `contextMenu` / `toolbar`
-    let entry: String
-    /// `items` / `container` / `sidebar` / `toolbarItemMenu` / `unknown`
-    let menuKind: String
+    var entry: String
+    /// `items` / `container` / `sidebar` / `toolbarItemMenu` / `toolbar` / `unknown`
+    var menuKind: String
     /// 被 Control-click 项目的路径；空白处右键时为 nil
-    let target: String?
-    let targetDir: String?
+    var target: String?
+    var targetDir: String?
     /// 目标路径不存在时为 nil（尽力而为，避免把「未知」误报成「不是目录」）
-    let targetIsDirectory: Bool?
+    var targetIsDirectory: Bool?
     /// 无损路径数组，取代 v1 以换行拼接的 `FW_SELECTED_PATHS`
-    let selected: [String]
-    let selectedCount: Int
-    let firstPath: String?
+    var selected: [String]
+    var selectedCount: Int
+    var firstPath: String?
     /// 绝不为空串：targetDir → windowDir → Home
-    let cwd: String
+    var cwd: String
     /// `targetDir` / `windowDir` / `home`
-    let cwdSource: String
-    let windowDir: String?
-    let appearance: String
+    var cwdSource: String
+    var windowDir: String?
+    var appearance: String
 
     /// 插件元信息与应用信息由主 App 在注入前补齐（契约 v2 的元信息层）
     var plugin: PluginInfo?

@@ -78,6 +78,9 @@ final class MenuNode {
     /// 所属插件的显示名，由主 App 构建时填入，用于失败通知
     var pluginName: String?
 
+    /// 所属插件元信息，由主 App 构建时填入，动作执行时用于 `FW_PLUGIN_*` 便利视图
+    var pluginInfo: FWContext.PluginInfo?
+
     init(title: String, isSeparator: Bool = false, enabled: Bool = true, action: PluginAction? = nil) {
         self.title = title
         self.isSeparator = isSeparator

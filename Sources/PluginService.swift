@@ -49,10 +49,10 @@ final class PluginService {
 
     struct StoredAction {
         let action: PluginAction
-        let currentDir: String
-        let selected: [String]
-        /// 触发方式（右键菜单 / 工具栏），执行时以 `FW_ENTRY` 传给脚本
-        var entry: PluginEntry = .contextMenu
+        /// 构建期上下文快照；T3 起由动作期重采样替换
+        let context: FWContext
+        /// 构建期插件元信息（含 `FW_PLUGIN_DIR` 的正确来源），不随 `bash=` 命令路径漂移
+        let plugin: FWContext.PluginInfo?
         /// 菜单项标题与所属插件名，用于失败通知
         let title: String
         let pluginName: String?
@@ -60,6 +60,9 @@ final class PluginService {
 
     /// 开始监听扩展的 Darwin 通知
     func start() {
+        // 上次运行残留的上下文文件（终端脚本被中断等）在启动时回收
+        FWContextFile.cleanupStale()
+
         DarwinObserverRegistry.shared.register(name: FWIPC.darwinBuildName) {
             PluginService.shared.handleBuildNotification()
         }
@@ -109,16 +112,12 @@ final class PluginService {
                 let context = FWContext(request: object)
             else { continue }
 
-            // 契约 v2：上下文由 FWContext 统一派生；T1 阶段旧流程仍以标量参数调用，
-            // T2 起改为写 FW_CONTEXT_FILE 并注入 FW_* 便利视图。
-            // 使用 context.cwd 而非 v1 的 currentDir：后者在空白处右键时可能为空串。
-            let currentDir = context.cwd
-            let selected = context.selected
-
+            // 契约 v2：结构化上下文由 FWContext 统一承载；脚本读 FW_CONTEXT_FILE，
+            // 不再使用位置参数或有损的换行拼接环境变量。
             // 响应须在扩展放弃等待前写出，留出序列化与 IPC 的余量
             let deadline = created.addingTimeInterval(FWIPC.buildTimeout - responseMargin)
-            let nodes = buildNodes(currentDir: currentDir, selected: selected, deadline: deadline)
-            let items = serialize(nodes, currentDir: currentDir, selected: selected)
+            let nodes = buildNodes(context: context, deadline: deadline)
+            let items = serialize(nodes, context: context)
 
             let response: [String: Any] = ["items": items]
             if let data = try? JSONSerialization.data(withJSONObject: response, options: []) {
@@ -188,7 +187,7 @@ final class PluginService {
     /// 只加载「含 main.sh 的插件文件夹」，顶层散放的 `.sh` 忽略；`enabled=false` 的插件跳过。
     /// 各插件相互独立，改为并行执行以降低 `menu(for:)` 的同步等待时延，结果按文件夹名顺序回填保序。
     /// 到 deadline 仍未返回的插件按超时处理，保证扩展在等待上限内拿到其余插件的菜单。
-    private func buildNodes(currentDir: String, selected: [String], deadline: Date) -> [MenuNode] {
+    private func buildNodes(context: FWContext, deadline: Date) -> [MenuNode] {
         // 仅加载启用、且声明用于右键菜单的插件
         let plugins = installedPlugins().filter { $0.metadata.enabled && $0.metadata.entries.contains(.contextMenu) }
 
@@ -205,16 +204,40 @@ final class PluginService {
                 defer { group.leave() }
                 guard let self = self else { return }
 
+                let pluginInfo = FWContext.PluginInfo(
+                    id: plugin.id,
+                    version: plugin.metadata.version,
+                    dir: plugin.entryURL.deletingLastPathComponent().path
+                )
+                var pluginContext = context
+                pluginContext.plugin = pluginInfo
+
+                // 每个插件一份上下文文件：元信息层（id / version / dir）因插件而异
+                let scriptContext: FWScriptEnvironment
+                do {
+                    scriptContext = try FWContextFile.make(pluginContext)
+                } catch {
+                    let nodes = [self.failureNode(title: "⚠️ \(plugin.id)（上下文生成失败）")]
+                    self.appendRunLog(summary: "build plugin=\(plugin.id) 上下文生成失败",
+                                      status: -1, output: error.localizedDescription)
+                    lock.lock()
+                    perPluginNodes[index] = nodes
+                    lock.unlock()
+                    return
+                }
+                defer { FWContextFile.remove(scriptContext.fileURL) }
+
+                // 契约 v2：宿主不注入位置参数，位置参数留给插件自定义用途
                 let result = self.run(executable: plugin.entryURL.path,
-                                      args: [currentDir] + selected,
-                                      currentDir: currentDir,
-                                      selected: selected,
+                                      args: [],
+                                      context: scriptContext,
                                       timeout: plugin.metadata.timeout ?? self.scriptTimeout)
 
                 var nodes = PluginOutputParser.parse(result.output)
                 self.prepare(nodes,
                              pluginFolder: plugin.entryURL.deletingLastPathComponent(),
-                             pluginName: plugin.metadata.title ?? plugin.id)
+                             pluginName: plugin.metadata.title ?? plugin.id,
+                             pluginInfo: pluginInfo)
 
                 // 构建期脚本失败/超时：写日志，并注入一个点击可查看日志的提示项（以插件 id 标识）
                 if result.timedOut {
@@ -248,19 +271,24 @@ final class PluginService {
         return MenuNode(title: title, action: .href(logURL.absoluteString))
     }
 
-    /// 补齐节点树的主 App 侧信息：把 `image=` 解析为菜单图片数据（扩展读不到插件目录），并记下所属插件名
-    func prepare(_ nodes: [MenuNode], pluginFolder: URL, pluginName: String) {
+    /// 补齐节点树的主 App 侧信息：把 `image=` 解析为菜单图片数据（扩展读不到插件目录），
+    /// 并记下所属插件名与元信息（动作执行时据此注入 `FW_PLUGIN_*`）
+    func prepare(_ nodes: [MenuNode],
+                 pluginFolder: URL,
+                 pluginName: String,
+                 pluginInfo: FWContext.PluginInfo? = nil) {
         for node in nodes {
             node.pluginName = pluginName
+            node.pluginInfo = pluginInfo
             if let image = node.image {
                 node.imageData = MenuImageEncoder.encode(image, pluginFolder: pluginFolder)
             }
-            prepare(node.children, pluginFolder: pluginFolder, pluginName: pluginName)
+            prepare(node.children, pluginFolder: pluginFolder, pluginName: pluginName, pluginInfo: pluginInfo)
         }
     }
 
     /// 把节点树序列化为 JSON，并为可执行叶子登记 actionId
-    private func serialize(_ nodes: [MenuNode], currentDir: String, selected: [String]) -> [[String: Any]] {
+    private func serialize(_ nodes: [MenuNode], context: FWContext) -> [[String: Any]] {
         nodes.map { node in
             if node.isSeparator { return ["separator": true] }
 
@@ -273,11 +301,11 @@ final class PluginService {
             }
 
             if !node.children.isEmpty {
-                dict["children"] = serialize(node.children, currentDir: currentDir, selected: selected)
+                dict["children"] = serialize(node.children, context: context)
             } else if let action = node.action, node.enabled {
                 dict["actionId"] = registerAction(StoredAction(action: action,
-                                                               currentDir: currentDir,
-                                                               selected: selected,
+                                                               context: context,
+                                                               plugin: node.pluginInfo,
                                                                title: node.title,
                                                                pluginName: node.pluginName))
             }
@@ -338,26 +366,50 @@ final class PluginService {
             appendRunLog(summary: "href=\(urlString)", status: 0, output: "")
 
         case .bash(let command):
-            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(stored.entry.rawValue)"
+            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(stored.context.entry)"
+
+            // 动作期上下文：在构建期上下文之上覆盖 phase；T3 起由扩展在 action 中重采样替换
+            var actionContext = stored.context
+            actionContext.phase = FWIPC.Phase.action
+            actionContext.plugin = stored.plugin
+
+            let scriptContext: FWScriptEnvironment
+            do {
+                scriptContext = try FWContextFile.make(actionContext)
+            } catch {
+                appendRunLog(summary: "上下文生成失败 \(summary)", status: -1, output: error.localizedDescription)
+                if command.notifyOnFailure {
+                    notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                }
+                return
+            }
+            // 终端脚本异步执行，由脚本自删上下文文件；其余路径由 defer 立即回收
+            var handedOffToTerminal = false
+            defer { if !handedOffToTerminal { FWContextFile.remove(scriptContext.fileURL) } }
+
             if let choice = command.terminal, let driver = TerminalDriverRegistry.resolve(choice) {
                 do {
-                    // cd、FW_* 前缀与真实命令都写进一次性脚本，终端只执行该脚本，不显示命令文本
+                    // cd、FW_* 赋值与真实命令都写进一次性脚本，终端只执行该脚本，不显示命令文本
                     let script = try TerminalLaunchScript.make(path: command.path,
                                                                args: command.args,
-                                                               currentDir: stored.currentDir,
-                                                               selected: stored.selected,
-                                                               entry: stored.entry.rawValue)
+                                                               environment: scriptContext.environment,
+                                                               currentDir: scriptContext.cwd,
+                                                               contextFile: scriptContext.fileURL.path)
                     let result: RunResult
                     if let direction = command.split {
                         result = runInTerminalSplit(driver: driver,
                                                     scriptPath: script.path,
-                                                    currentDir: stored.currentDir,
+                                                    currentDir: scriptContext.cwd,
                                                     direction: direction)
                     } else {
                         result = runInTerminal(driver: driver, scriptPath: script.path)
                     }
                     // osascript 失败时脚本尚未执行，立即回收；成功时由脚本自删，超时残留由下次生成时清理
-                    if result.status != 0 { try? FileManager.default.removeItem(at: script) }
+                    if result.status == 0 {
+                        handedOffToTerminal = true
+                    } else {
+                        try? FileManager.default.removeItem(at: script)
+                    }
 
                     let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
                     appendRunLog(summary: "terminal(\(driver.id))\(splitNote) \(summary)",
@@ -379,9 +431,7 @@ final class PluginService {
                 // 后台动作不在右键热路径上，不设超时，运行到脚本自行结束（耗时的 AppleScript 等不会被中途杀掉）
                 let result = run(executable: command.path,
                                  args: command.args,
-                                 currentDir: stored.currentDir,
-                                 selected: stored.selected,
-                                 entry: stored.entry,
+                                 context: scriptContext,
                                  timeout: nil)
                 appendRunLog(summary: summary, status: result.status, output: result.output)
 
@@ -416,8 +466,7 @@ final class PluginService {
     private func runInTerminal(driver: TerminalDriver, scriptPath: String) -> RunResult {
         run(executable: "/usr/bin/osascript",
             args: ["-e", driver.launchScript(), scriptPath],
-            currentDir: "",
-            selected: [],
+            context: nil,
             timeout: nil)
     }
 
@@ -432,8 +481,7 @@ final class PluginService {
         return run(executable: "/usr/bin/osascript",
                    args: ["-e", TerminalSplit.appleScript(for: driver),
                           directory, geometry, direction.rawValue, scriptPath],
-                   currentDir: "",
-                   selected: [],
+                   context: nil,
                    timeout: nil)
     }
 
@@ -450,12 +498,12 @@ final class PluginService {
     }
 
     /// 执行可执行文件，返回退出码与合并输出
+    /// - Parameter context: 契约 v2 的脚本环境；传入时注入 `FW_*` 便利视图与 `FW_CONTEXT_FILE`，
+    ///   并以 `context.cwd` 作为工作目录。nil 用于宿主内部的 osascript 调用（不注入插件上下文）。
     /// - Parameter timeout: 超时秒数，超时先 SIGTERM、宽限后 SIGKILL；为 nil 时等待脚本自行结束
     func run(executable: String,
              args: [String],
-             currentDir: String,
-             selected: [String],
-             entry: PluginEntry = .contextMenu,
+             context: FWScriptEnvironment? = nil,
              timeout: TimeInterval?) -> RunResult {
         ensureExecutable(executable)
 
@@ -471,17 +519,12 @@ final class PluginService {
         if environment["LC_ALL"] == nil, environment["LC_CTYPE"] == nil, environment["LANG"] == nil {
             environment["LC_CTYPE"] = "UTF-8"
         }
-        environment["FW_CURRENT_DIR"] = currentDir
-        environment["FW_SELECTED_PATHS"] = selected.joined(separator: "\n")
-        // 插件所在目录，便于目录化插件引用自身携带的资源（如相对图片、辅助脚本）
-        environment["FW_PLUGIN_DIR"] = URL(fileURLWithPath: executable).deletingLastPathComponent().path
-        // 触发方式：contextMenu（右键菜单）/ toolbar（工具栏按钮），插件可据此输出不同菜单
-        environment["FW_ENTRY"] = entry.rawValue
-        process.environment = environment
-
-        if !currentDir.isEmpty {
-            process.currentDirectoryURL = URL(fileURLWithPath: currentDir)
+        // 不默认注入用户 PATH：插件需要 Homebrew 等工具时在自身脚本里显式设定
+        if let context {
+            environment.merge(context.environment) { _, injected in injected }
+            process.currentDirectoryURL = URL(fileURLWithPath: context.cwd)
         }
+        process.environment = environment
 
         let pipe = Pipe()
         process.standardOutput = pipe

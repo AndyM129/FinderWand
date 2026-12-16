@@ -58,16 +58,15 @@ enum FWIPC {
         static let appearance = "appearance"
         static let windowDir = "windowDir"
         static let actionId = "actionId"
-        /// v1 过渡字段：T2 取消位置参数后移除
-        static let currentDir = "currentDir"
     }
 
-    /// `FIMenuKind` 在 IPC 中的字符串取值
+    /// `FIMenuKind` 在 IPC 中的字符串取值；`toolbar` 是自研启动器入口的独立语义
     enum MenuKind {
         static let items = "items"
         static let container = "container"
         static let sidebar = "sidebar"
         static let toolbarItemMenu = "toolbarItemMenu"
+        static let toolbar = "toolbar"
         static let unknown = "unknown"
     }
 
