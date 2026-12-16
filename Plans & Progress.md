@@ -376,6 +376,7 @@
 - 发版前本地跑 Release 配置编译；`./scripts/release-notes.sh 1.6.0` 输出非空且含完整新增/变更条目（额外补一条插件目录迁移的升级提示）。
 - `CHANGELOG.md` 按既有惯例归档：未发布内容移入 `## 2.1、v1.6.0（2026-12-16，当前）`，历史版本与小节编号整体顺延一位，未发布节保留 `- 暂无。` 占位。
 - 提交 `chore: 发布 v1.6.0` 后推送分支、快进合入 master、推送轻量 tag `v1.6.0`，由 `.github/workflows/build-release.yml` 构建 `.dmg` 与 `.sha256` 并创建 Release；正文由 `scripts/release-notes.sh` 取自 CHANGELOG 对应一节。
+- 发版后修正（2026-12-16）：`scripts/release-notes.sh` 旧版只认 `## ` 标题、只去正文开头空行，导致 v1.6.0 Release 正文末尾多两个空行，且最后一版后若有 `# ` 一级标题会被带进正文。改为 `# ` / `## ` 都截断、END 里去首尾空行；本地用构造 CHANGELOG 验证一级标题边界、用线上 v1.6.0 正文（去掉 Full Changelog 行）比对一致。修正影响下一次发版，不改动已发布的 v1.6.0 Release。
 
 # 3、待办与待决策清单
 
