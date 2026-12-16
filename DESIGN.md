@@ -24,7 +24,7 @@
 - 主 App `PluginService.buildNodes` 遍历插件目录执行脚本，`PluginOutputParser` 按 xbar 精简协议解析为菜单规格。
 - 脚本执行为并行（`DispatchQueue(concurrent)` + `DispatchGroup`），结果按文件名顺序回填保序；构建期单脚本超时默认 1.5s，插件可用元信息 `timeout` 改为 0.1 ~ 2.0s（先 SIGTERM，0.2s 后仍未退出则 SIGKILL）。主 App 在请求创建后 2.3s 截止，到点仍未返回的插件按超时处理，保证扩展 2.5s 内拿到其余插件的菜单。
 - 构建期失败提示：超时显示「⚠️ <插件 id>（执行超时）」，非 0 退出码显示「⚠️ <插件 id>（执行失败，退出码 N）」，并把输出写入 `run.log`；点击提示项打开 `run.log`。
-- 运行日志 `run.log` 超过 1MB 时改名为 `run.log.1`（覆盖更早的那份），只保留 1 份旧日志，总大小不超过约 2MB。
+- 运行日志 `run.log` 超过 1MB 时改名为 `run.log.1`（覆盖更早的那份），只保留 1 份旧日志，总大小不超过约 2MB。（v1 现状；v2.0.0 起由 6.6 结构化 JSONL 取代。）
 - 后台动作（`bash=` 且未设 `terminal=`）不设超时，运行到脚本自行结束；退出码非 0 时发系统通知（标题含插件名与菜单项标题，正文为输出首行，点击打开 `run.log`），菜单项写 `notify=false` 时不通知。
 - 终端动作：`terminal=true` 按菜单栏「终端应用」设置（`settings.json` 的 `terminalApp`，缺省系统「终端」）；`terminal=<终端 id>` 固定终端；选中的终端未安装时用系统「终端」，未注册的 id 按后台执行处理。主 App 生成一次性脚本并用 `/usr/bin/osascript` 交给终端驱动投递，不经「模拟键入」；osascript 的退出码与输出写入 `run.log`（详见 2.6）。
 - 脚本输出边执行边读取，输出超过管道缓冲（约 64KB）不会写阻塞；脚本退出后最多再等 0.2s 读完输出，后台子进程继续持有管道时不阻塞菜单构建。
@@ -41,7 +41,7 @@
 - 每行一个菜单项；前导 `--` 对表示层级；纯 `-`（>=3）为分隔线；`标题 | key=value`。
 - 支持参数：`bash=` / `paramN=`、`terminal=true|<终端 id>`、`split=true|vertical|horizontal`、`notify=false`、`href=`、`disabled=true`、`sfimage=`、`image=`。
 - `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录；`split=` 配合 `terminal=` 使用，见第 5 节。
-- 脚本运行时的环境变量：`FW_CURRENT_DIR`、`FW_SELECTED_PATHS`、`FW_PLUGIN_DIR`、`FW_ENTRY`（`contextMenu` / `toolbar`，触发方式）。
+- 脚本运行时的环境变量：`FW_CURRENT_DIR`、`FW_SELECTED_PATHS`、`FW_PLUGIN_DIR`、`FW_ENTRY`（`contextMenu` / `toolbar`，触发方式）。（v1 现状；v2.0.0 起由 6.3 契约 v2 取代。）
 - `image=`：插件文件夹内的相对路径（拒绝 `..` 与绝对路径），或 base64 图片数据（兼容 xbar）。扩展在沙箱里读不到插件目录，由主 App 缩放为 16pt（2x 像素）PNG、base64 传给扩展，按「文件夹 + 取值 + mtime」缓存；原样显示不着色，与 `sfimage=` 同时给出时用 `image=`。
 - 脚本不输出任何行即不显示，可用于条件显示/隐藏。
 
@@ -265,7 +265,120 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 - 终端窗口建好后仍需反复设置尺寸直到接近目标；iTerm 用 `create window with default profile command` 返回的窗口引用，系统终端用 `open` 后取 front window 的 id。
 - 分屏失败（多为自动化授权被拒）时发系统通知，`notify=false` 关闭。
 
-# 6、文档维护约定
+# 6、上下文契约 v2 与结构化日志（2026-12-16 定稿，v2.0.0）
+
+## 6.1、目标与前提
+
+- 本次为**破坏性重构**，发布 v2.0.0：不兼容 v1 插件，不采用短期临时方案或一次性诊断代码。App 与插件仅本人使用，现有插件随契约统一改造（`Plans & Progress.md` 3.2、3.4）。
+- 目标：把「目录 + 选中项」的扁平视图升级为结构化上下文，支撑「空白处 / 选中项 / 边栏显示不同菜单」「点中目标与选中项分离」「按插件或宿主版本分支」；同时把运行日志从排障附属品升级为正式可观测能力，并承载分栏模式边界行为的实证数据。
+- 取代 2.3 的「`run.log` 超过 1MB 轮转为 `run.log.1`」与 2.5 的「脚本运行时的环境变量」两条现状描述；实现落地后回写 2.3、2.5、`README` 4.3 与 5.4。
+- 硬约束（与兼容性无关，v2 继续成立）：`FW_` 前缀；扩展 2.5s / 主 App 2.3s / 单脚本 1.5s 的构建期时限；扩展沙箱只采集不富化（`values(forAttributes:)` 是异步 completion，不能塞进同步 `menu(for:)`）；日志不脱敏但单条体积受控。
+
+## 6.2、上下文模型与传递
+
+- 主 App 侧定义统一的 `FWContext`（Swift `Codable`）：每次构建请求或动作执行构造一次，序列化为 JSON 临时文件，文件路径通过 `FW_CONTEXT_FILE` 传入脚本。**结构化信息以 JSON 为准**；高频标量另以 `FW_*` 环境变量给出，仅作便利视图，不承载数组、可空值或富化属性。
+- 链路：扩展 `menu(for:)` 采集 `menuKind` / `targetedURL()` / `selectedItemURLs()` → IPC request JSON → 主 App 构造 `FWContext` 并写上下文文件 → 并行执行插件脚本（`phase=build`）→ 解析菜单规格 → 用户点击时扩展在 action 中重新采集并回传 → 主 App 构造动作期 `FWContext`（`phase=action`）→ 执行动作。
+- 上下文文件生命周期：跟随单次构建请求 / 动作执行，执行结束后删除；生成在 App 配置目录的临时子目录，文件名带 `requestId`，0700 由宿主创建、脚本只读。上下文文件不进 `run.log`。
+- 字段分层（**插件只对强保证项做关键分支**）：
+
+| 层 | 字段（JSON 内 camelCase） | 定义与来源 |
+| --- | --- | --- |
+| 强保证 | `menuKind` | `items` / `container` / `sidebar` / `toolbarItemMenu`，来自 `FIMenuKind` |
+| 强保证 | `target` | 被 Control-click 项目的 URL 字符串，**可为 null**（空白处无被点项目） |
+| 强保证 | `phase` | `build`（构建菜单）/ `action`（执行命令） |
+| 强保证 | `selected` | 结构化路径数组，无损编码；取代 `FW_SELECTED_PATHS` 的换行拼接 |
+| 强保证 | `entry` | `contextMenu` / `toolbar`，沿用 `FW_ENTRY` |
+| 强保证 | `requestId` | 单次构建请求或动作执行的标识，沿用 IPC request 的 `id` |
+| 派生（强保证） | `targetDir` / `targetIsDirectory` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` | 由 `target` 与 `selected` 派生，O(1)；`target` 为目录取自身，否则取父目录 |
+| 元信息 | `plugin.id` / `plugin.version` / `plugin.dir`、`app.version` / `app.channel` / `app.configDir` / `app.pluginsDir` / `app.logPath` | 来自 `PluginMetadata`、`AppInfo`、`AppSettings`，零采集成本 |
+| 尽力而为 | `windowDir` | 最前 Finder 窗口目录（AppleScript `target of Finder window 1`），**不保证是右键所在窗口**，不得用于关键分支 |
+| 尽力而为 | `appearance` | `light` / `dark`，扩展侧已读 `AppleInterfaceStyle`，主 App 透传；SwiftBar 有 `OS_APPEARANCE` 先例 |
+| 尽力而为 | `items[]` 的 `isDirectory` / `extension` / `size` / `uti` / `tags` | 主 App 用 `URLResourceValues` 富化，失败静默省略该字段 |
+
+- `cwd` 规则：优先 `targetDir`，其次 `windowDir`，都没有时取用户 Home，并把实际来源写入 `cwdSource`。**不允许出现空串 cwd**——现状 `currentDirectoryPath()` 在 `targetedURL()` 为 nil 时返回空串，导致插件 `dir="${FW_CURRENT_DIR:-$1}"` 兜底失效。
+- 工具栏入口与右键不同源：工具栏由自研启动器 `.app` 承载，上下文来自 AppleScript 读 Finder 最前窗口；其 `menuKind` 记为 `toolbarItemMenu` 仅在扩展侧工具栏项触发时成立，启动器触发时应标为 `toolbar` 的独立语义并置 `windowDir`，不假设与右键链路等价。
+
+## 6.3、脚本可见形式（契约 v2）
+
+- **不再用位置参数传递上下文**：v2 不传 `$1 = 当前目录`、`$2..$n = 选中项`，也不再有 `[ "$1" = "--action" ]` 这类与上下文语义冲突的 workaround。位置参数留给插件自定义用途（宿主不注入）。
+- 环境变量（便利视图，缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID`、`FW_PLUGIN_VERSION`、`FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。
+- **不提供有损的多路径环境变量**：多选一律从 `FW_CONTEXT_FILE` 的 `selected` 数组读取。取消 `FW_SELECTED_PATHS`（换行拼接，路径含换行即歧义）与由 `bash=` 命令路径推导 `FW_PLUGIN_DIR` 的做法（现状 `bash=/bin/ls` 会得到 `/bin`）；`FW_PLUGIN_DIR` 一律取构建期插件目录。
+- 上下文 JSON 示例：
+
+```json
+{
+  "schema": 2,
+  "requestId": "9F3A…",
+  "phase": "build",
+  "entry": "contextMenu",
+  "menuKind": "container",
+  "target": "/Users/andy/A/B.txt",
+  "targetDir": "/Users/andy/A",
+  "targetIsDirectory": false,
+  "selected": ["/Users/andy/A/B.txt"],
+  "selectedCount": 1,
+  "firstPath": "/Users/andy/A/B.txt",
+  "cwd": "/Users/andy/A",
+  "cwdSource": "targetDir",
+  "windowDir": null,
+  "appearance": "dark",
+  "plugin": { "id": "OpenIn", "version": "1.2.0", "dir": "~/.config/FinderWandPlugins/OpenIn" },
+  "app": { "version": "2.0.0", "channel": "release", "configDir": "~/.config/FinderWand", "pluginsDir": "~/.config/FinderWandPlugins", "logPath": "~/.config/FinderWand/logs" }
+}
+```
+
+- 运行环境变量沿用：`LC_CTYPE=UTF-8` 兜底、继承宿主 GUI 环境。**不默认注入用户 PATH**：注入会牺牲可复现性；插件需要 Homebrew 等工具时在自身脚本里显式设定，或后续作为可选开关评估。
+
+## 6.4、动作期上下文新鲜度
+
+- 取消 `StoredAction` 保存构建期 `currentDir` / `selected` 快照的做法。点击时**扩展在 action 中重新采集** `targetedURL()` / `selectedItemURLs()` 并随 action 请求回传，主 App 据此构造 `phase=action` 的新上下文与新上下文文件；`StoredAction` 只保存 `bash=` / 参数 / 终端 / 通知等菜单项规格。
+- 依据：Apple 文档明确这些值在 `menu(for:)` **或该菜单的 action 中**有效，因此在 action 中重采样属于正式 API 用法，不是临时方案。
+- 上下文记 `contextAgeMs`（动作期上下文相对菜单构建时刻的间隔）供日志与插件判断；扩展 action 中读不到时置 null 并在日志记 `contextFallback=snapshot`，此时才退回构建期上下文。这一分支是否会出现由 6.5 的实证定案。
+- 终端动作同步：`TerminalLaunchScript` 生成的一次性脚本只注入必要标量，并把 `FW_CONTEXT_FILE` 指向动作期上下文文件；脚本自删时上下文文件由宿主按生命周期清理，不随终端会话驻留。
+
+## 6.5、Finder 分栏模式三个 case 的判据与实证
+
+- 判据（"任意路径"按同一 Finder 窗口内任意位置 / 任意列理解）：
+
+| Case | `menuKind` | `target` | `selected` | v2 能否给出正确语义 |
+| --- | --- | --- | --- | --- |
+| 1 显示 A、无选中、空白右键 | `container`（强保证） | 可能 null | 空（强保证） | 语义项正确；目录由 `targetDir` / `cwd` 兜底规则给出，不为空 |
+| 2 显示 A、选中 B（多）、空白右键 | `container`（强保证） | 可能 null 或 A / 该列目录 | 保留与否**待实证** | 语义项正确；目录与选中项关系待实证 |
+| 3 显示 A、选中 B、在 C 上右键 | `items`（点边栏则 `sidebar`） | **C（强保证）** | 收敛为 `[C]` 还是保持多选并含 C，**待实证** | `target` 正确，是相对扁平视图的核心增量 |
+
+- 三项待实证：`contextualMenuForContainer` 下 `targetedURL()` 返回被点目录还是 nil；空白处右键是否保留既有选中；右键点击未选中项时 `selectedItemURLs()` 是收敛为该项还是保持多选。**Apple 文档未规定**这三处行为，不得靠推断写进契约。
+- 实证方式（正式能力，非一次性诊断代码）：v2 结构化日志把每次 build 请求的 `menuKind` / `target` / `selected` 原值作为 `context` 对象长期写入；上线后按三个 case 各右键一次，读日志定案，结论回写 6.2 的层级定义与 `Plans & Progress.md` 3.2 的实证门槛。
+- `windowDir` 因 AppleScript 取「最前窗口」而非「右键窗口」、且 `beginObservingDirectoryAtURL` 不与具体窗口绑定，永久定为尽力而为；契约以 `target` 派生的 `targetDir` 为主，不以窗口目录承载关键分支。
+
+## 6.6、结构化运行日志（JSONL）
+
+- 格式：**每行一个完整、独立的 JSON 对象**（newline-delimited JSON），整个文件不是单个 JSON 文档，无数组包裹、行间无逗号。理由：append-only 单行追加 O(1)；崩溃最多损坏最后一行；`jq -c` / `grep` / `tail -f` 可逐行处理；分段边界天然落在行边界。
+- 位置与命名：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`、`.002`、`.003`…（首段也带零填充序号，**字典序等于时间序**，3 位序号覆盖单日约 1 GiB）；按本地日历日切分，跨天新建当天 `.001`。
+- 每行字段：`ts`（ISO 8601 带时区）、`level`、`event`（`build` / `action` / `terminal` / `failure` / `logCap`）、`phase`、`requestId`、`pluginId`、`context`（6.2 的结构化上下文，含 `menuKind` / `target` / `selected` 原值）、`action`、`status`、`output`、`truncated`、`summary`、`contextAgeMs`。字段名与 Swift `Codable` 一致。
+- **只限制单文件，不设单日上限**：日志用于追查问题，可追溯期内必须完整。
+  - 单条 `output` 截断到 16 KiB（头尾各约 6 KiB + 省略标记），置 `truncated=true`；防单条刷屏或 osascript 报错堆栈撑爆文件，是唯一的单条硬约束。
+  - 分段 1 MiB：写入前判断「当前段 + 本条 > 1 MiB」即切下一段，不覆盖、不删当天已有段。
+  - 唯一的总体积约束是**保留期**：按天保留 7 天，App 启动时与写入时删除第 8 天及更早那一整天的全部分段；不因体积大而提前删当天日志。
+  - 极端异常（单日段数超阈值）写一条 `event=logCap` 并发一次系统通知，**不丢日志**；不做环形覆盖、不静默丢弃、不停止记录。
+  - 全部判定、切段、清理在现有串行 `logQueue` 内完成，避免并发动作同时切段的竞态。
+- 失败提示与通知点击打开日志时，定位到当日首段；`scripts/uninstall.sh --purge-config` 清理整个 `logs/` 目录。
+- 后续可配置（本轮只登记、不开发）：`settings.json` 增加 `logRetentionDays` / `logSegmentBytes`。
+
+## 6.7、兼容性与迁移
+
+- 元信息 `schema` 升到 2；宿主按 schema **明确拒绝**旧契约插件并给出可操作提示（如「该插件需升级到 v2 契约」），不静默显示空菜单；`minAppVersion: 2.0.0` 配合现有 `PluginInstaller` 版本校验。
+- 迁移清单：内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改造为读 `FW_CONTEXT_FILE` / `FW_*`；`CHANGELOG.md` 写清 v1.6.0 → v2.0.0 升级提示；`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 同步到 2.0.0。
+- 发版链路不变：`v2.0.0` tag 触发 `.github/workflows/build-release.yml`，正式版版本号取 tag 名。
+
+## 6.8、实现边界与改动清单
+
+- 扩展：`FinderSyncExtension/FinderSync.swift` 的 `menu(for:)` 与 action 采集、`Shared/FWIPC.swift` 的 request / action JSON 字段。
+- 主 App：`FWContext`（新增）与 `PluginService` 的上下文构造 / 临时文件 / `buildNodes` / `StoredAction` / `execute` / `run`；`TerminalLaunchScript` 注入；`PluginOutputParser` 若要支持 `alternate` / `state` 另案评估。
+- 日志：`PluginService.appendRunLog` 与 `logRotationSize`、`AppInfo.logFileURL`、`failureNode` / `notifyActionFailure` 的日志入口、`scripts/uninstall.sh`。
+- 测试：上下文 JSON 编码 / 无损多路径 / cwd 兜底 / 分段命名与切段 / 单条截断 / 保留期清理 / schema 拒绝；文档：`README` 4.3、5.4、`DESIGN` 2.3、2.5、`CHANGELOG`、`Plans & Progress.md`。
+- 新增字段必须是 O(1) 派生或在主 App 侧同步完成，不得把异步 API 塞进 `menu(for:)` 的同步路径。
+
+# 7、文档维护约定
 
 - 本文档随设计演进持续更新；每次重要设计决策落定后，同步更新对应章节，并在 `Plans & Progress.md` 记录进展。
 - 与实现产生偏差时，以本文档的最新结论为准，并及时回写差异。
