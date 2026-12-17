@@ -1,3 +1,5 @@
+# 插件开发文档
+
 本文是 `TemplatePlugin` 面向 FinderWand `v2.0.0`（插件契约 `schema: 2`）的开发规范：目录结构、元信息、输出协议、入口、图标、运行环境与调试。`main.sh` 里的示例输出即按本文约定编写。
 
 # 1、目录与启用
@@ -131,3 +133,11 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 - 本地看输出：先 `printf '{"selected":["/tmp/a"]}' > /tmp/ctx.json`，再 `FW_ENTRY=toolbar FW_CONTEXT_FILE=/tmp/ctx.json ./main.sh`；确认一级 `Example: Open in Terminal` 带 `primary=true`，语法检查 `bash -n main.sh`。真实验证时，普通点击工具栏按钮应直接运行该项，按住 ⌥ 点击应出现完整菜单。
 - 执行记录：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`，每行一个 JSON 对象，1 MiB 分段、单条输出 16 KiB 截断、保留 7 天；可用 `jq -c` 逐行查看。元信息是否解析正确看菜单栏「已安装插件」。
 - 完整规范：App 仓库 `README.md` 5.2~5.5、`DESIGN.md` 第 6 节。
+
+# 7、工具栏 Option 点击调试
+
+工具栏按钮由独立启动器 `.app` 响应 Finder 点击。按住 Option 时，启动器会把修饰键状态传给宿主，Finder 仍可能继续处理原始鼠标事件，导致菜单已经显示但当前 Finder 标签页被关闭。插件本身无法拦截这类事件。
+
+宿主已通过全局 `CGEventTap` 配合 Finder AX 命中识别目标按钮，只吞掉命中 FinderWand 工具栏按钮的 Option `mouseDown` 和对应 `mouseUp`。插件开发者只需保证工具栏入口按协议输出菜单，不能在插件脚本里用 `osascript` 或 `System Events` 规避该问题。
+
+调试前必须退出宿主、确认当前最终构建在「辅助功能」和「输入监控」中均已开启，再启动宿主并做物理 Option 点击。ad-hoc 调试构建重新编译后签名身份可能变化，系统设置中的同名 App 开关不一定对应新构建，需要对新构建重新授权。
