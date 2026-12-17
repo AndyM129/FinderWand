@@ -6,31 +6,39 @@ final class ToolbarOptionInterceptor {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var suppressMouseUp = false
+    private var permissionNoticeRegistered = false
     private init() {}
 
     func start() {
-        guard tap == nil else { return }
+        _ = ensureReadyForOptionClick(notify: false)
+    }
+
+    /// 在每次 Option 点击链路中重新检查权限。启动时未授权时，用户可能随后在系统设置中开启权限。
+    func ensureReadyForOptionClick(notify: Bool = true) -> Bool {
+        guard tap == nil else { return true }
         guard AXIsProcessTrusted() else {
             log("option interceptor accessibility permission missing")
-            notifyPermissionRequired()
-            return
+            if notify { notifyPermissionRequired() }
+            return false
         }
         guard CGPreflightListenEventAccess() else {
             log("option interceptor input monitoring permission missing")
-            notifyPermissionRequired()
-            return
+            if notify { notifyPermissionRequired() }
+            return false
         }
         let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
         let pointer = Unmanaged.passUnretained(self).toOpaque()
         guard let eventTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: Self.callback, userInfo: pointer) else {
             log("option interceptor eventTap=create_failed")
-            return
+            if notify { notifyPermissionRequired() }
+            return false
         }
         tap = eventTap
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
         if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
         CGEvent.tapEnable(tap: eventTap, enable: true)
         log("option interceptor started")
+        return true
     }
 
     private static let callback: CGEventTapCallBack = { _, type, event, userInfo in
@@ -84,7 +92,15 @@ final class ToolbarOptionInterceptor {
     private func log(_ message: String) { PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build, summary: message, status: 0, level: FWRunLogLevel.info, phase: FWIPC.Phase.build)) }
 
     private func notifyPermissionRequired() {
+        if !permissionNoticeRegistered {
+            permissionNoticeRegistered = true
+            UserNotifier.shared.register(action: "open-toolbar-permissions") {
+                let accessibility = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+                NSWorkspace.shared.open(accessibility)
+            }
+        }
         UserNotifier.notify(title: "FinderWand 需要系统权限",
-                            body: "请在“系统设置 → 隐私与安全性 → 辅助功能”和“输入监控”中允许 FinderWand-Dev，然后重新启动 App")
+                            body: "请开启“辅助功能”和“输入监控”权限。点击此通知打开设置，开启后再试一次 Option 点击",
+                            action: "open-toolbar-permissions")
     }
 }

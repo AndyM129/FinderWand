@@ -58,6 +58,9 @@ final class ToolbarActionHandler: NSObject {
         guard let pluginID = notification.object as? String, !pluginID.isEmpty else { return }
 
         let forceMenu = (notification.userInfo?[Self.optionKeyUserInfoKey] as? NSNumber)?.boolValue ?? false
+        if forceMenu && !ToolbarOptionInterceptor.shared.ensureReadyForOptionClick() {
+            return
+        }
         handleClick(pluginID: pluginID, forceMenu: forceMenu)
     }
 
