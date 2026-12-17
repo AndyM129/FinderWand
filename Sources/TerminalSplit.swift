@@ -78,12 +78,14 @@ enum TerminalSplit {
                     end if
                 end try
             end repeat
-            if finderId is missing value then
+            -- 居中终端不应触碰 Finder；找不到目标窗口时只借前台窗口定位当前屏幕。
+            if finderId is missing value and direction is "center" then
+                set finderId to id of front Finder window
+            else if finderId is missing value then
                 set finderId to id of (make new Finder window to (POSIX file targetDir as alias))
             end if
             -- 用窗口 id 引用：按序号引用在调整层级后会指向别的窗口
             set finderWindow to Finder window id finderId
-            set index of finderWindow to 1
             set fb to bounds of finderWindow
         end tell
 

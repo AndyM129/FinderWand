@@ -111,6 +111,11 @@ final class TerminalLaunchScriptTests: XCTestCase {
         XCTAssertTrue(script.contains("direction is \"center\""))
         XCTAssertTrue(script.contains("(H * 4) div 5"))
         XCTAssertTrue(script.contains("direction is not \"center\""))
+        XCTAssertFalse(script.contains("set index of finderWindow"),
+                       "分屏不得改变 Finder 窗口的前置层级或标签状态")
+        XCTAssertTrue(script.contains("finderId is missing value and direction is \"center\""))
+        XCTAssertFalse(script.contains("make new Finder window to (POSIX file targetDir as alias))\n            else if"),
+                       "居中终端找不到目标窗口时不得新开 Finder 窗口")
         XCTAssertTrue(script.contains("create window with default profile command launchCommand"))
         XCTAssertFalse(script.contains("write text"))
         XCTAssertTrue(script.hasSuffix("end run\n"))
