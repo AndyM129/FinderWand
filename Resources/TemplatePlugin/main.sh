@@ -12,6 +12,8 @@
 # authorUrl: https://github.com/AndyM129
 # minAppVersion: 2.0.0
 # enabled: false
+# entries: [contextMenu, toolbar]
+# toolbarIcon: sf:wand.and.stars
 # ---
 # 开发规范见同目录 DEVELOPMENT.md
 
@@ -40,6 +42,6 @@ printf '%s\n' "--Current Directory: ${display_dir} | disabled=true sfimage=folde
 printf '%s\n' "--Selected Items: ${FW_SELECTED_COUNT:-0} | disabled=true sfimage=checkmark.circle"
 printf '%s\n' '--Example: Run echo in Background | bash=/bin/echo param0=hello sfimage=play.fill'
 printf '%s\n' '--Example: Open Project Homepage | href=https://github.com/AndyM129/FinderWand sfimage=safari'
-printf '%s\n' '-----'
-printf '%s\n' '--Example: Open in Terminal | terminal=true split=vertical'
 printf '%s\n' '--Example: Disabled Item | disabled=true'
+printf '%s\n' '-----'
+printf '%s\n' 'Example: Open in Terminal | terminal=true split=vertical primary=true'

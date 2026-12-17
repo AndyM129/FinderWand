@@ -88,6 +88,7 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 | `terminal` | `true` 跟随 FinderWand 的终端设置，`iterm` 或 `terminal` 分别指定 iTerm 或系统终端，`false` 表示不走终端。配合 `bash` 时在终端执行；只有 `terminal` 时打开终端并进入上下文工作目录。 |
 | `split` | 配合 `terminal` 使用：`vertical`（或 `true`）让 Finder 和终端上下分屏，`horizontal` 左右分屏。不走终端时无效。 |
 | `disabled` | `disabled=true` 将项目置灰，适合只读信息或暂不可用的操作。 |
+| `primary` | `primary=true` 标记工具栏普通点击优先直接执行的一级动作。只有一个有效的一级 primary 才生效；⌥ 点击始终显示完整菜单。右键菜单忽略该标记。 |
 | `notify` | `notify=false` 关闭该动作的失败通知，不关闭日志。例如后台命令非零退出时不弹通知，但仍可查 JSONL。它不控制 `main.sh` 构建失败或超时的提示。 |
 | `sfimage` | 菜单项使用 SF Symbol，例如 `sfimage=doc.on.doc` 为双页复制图标；不加 `sf:` 前缀。 |
 | `image` | 菜单项使用插件目录内的相对图片路径（如 `image=assets/copy.png`）或 Base64 图片。和 `sfimage` 同时填写时，可用的自定义图片优先。不同于元信息里的 `iconUrl` 和 `toolbarIcon`。 |
@@ -110,7 +111,7 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 2. 菜单栏「Finder 工具栏」→ 该插件 →「生成按钮…」，Finder 会选中生成的 `.app`（dev 版在 `~/Applications/FinderWand-Dev Toolbar/`）。
 3. 按住 ⌘ 拖到 Finder 工具栏；首次点击需允许「控制访达」。移除时按住 ⌘ 拖出，并用菜单「移除按钮」清掉文件。
 
-点击时宿主以 `FW_ENTRY=toolbar` 运行插件：只有一个可执行的一级项就直接执行，唯一一项带子菜单就直接弹该子菜单，其余情况弹出整份菜单。改 `main.sh` 内容不需要重新生成按钮；改标题、图标或切换明暗模式时，宿主会原地重新生成按钮，路径不变。需要按入口分流时判断 `FW_ENTRY`；`toolbar` 下只输出单个可执行一级项即可点按即执行。
+点击时宿主以 `FW_ENTRY=toolbar` 运行插件：普通点击优先直接执行唯一有效的一级 `primary=true` 项；未声明 primary 时，保持「只有一个可执行一级项才直接执行」的原规则。按住 ⌥ 点击则始终弹出完整菜单。改 `main.sh` 内容不需要重新生成按钮；改标题、图标或切换明暗模式时，宿主会原地重新生成按钮，路径不变。需要按入口分流时判断 `FW_ENTRY`；工具栏默认动作写在一级并加 `primary=true`，将其余操作放入同一输出以供 ⌥ 点击选择。
 
 # 5、工具栏按钮图标规范
 
@@ -127,6 +128,6 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 - 结构化上下文：写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里（`schema` / `phase` / `menuKind` / `target` / `selected` / `cwd` / `plugin` / `app` 等字段）。宿主**不注入位置参数**，位置参数留给插件自定义用途；工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空）。
 - `FW_*` 便利视图（缺失或可空时为空串）：`FW_ENTRY`、`FW_PHASE`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_FIRST_PATH`、`FW_SELECTED_COUNT`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `_VERSION` / `_DIR`、`FW_APP_VERSION` / `FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。多选一律读 JSON 的 `selected` 数组。
 - `main.sh` 里的 `fw_selected_paths()` 用 `jq -j '.selected[]? | . + "\u0000"'` 输出 NUL 分隔，bash 用 `while IFS= read -r -d ''` 逐项读入 `SELECTED` 数组，保证路径含换行 / 引号 / 中文时无损；无 jq 时回退 `python3`。开发自己的插件可直接复用该函数。
-- 本地看输出：先 `printf '{"selected":["/tmp/a"]}' > /tmp/ctx.json`，再 `FW_ENTRY=toolbar FW_CONTEXT_FILE=/tmp/ctx.json ./main.sh`；语法检查 `bash -n main.sh`。
+- 本地看输出：先 `printf '{"selected":["/tmp/a"]}' > /tmp/ctx.json`，再 `FW_ENTRY=toolbar FW_CONTEXT_FILE=/tmp/ctx.json ./main.sh`；确认一级 `Example: Open in Terminal` 带 `primary=true`，语法检查 `bash -n main.sh`。真实验证时，普通点击工具栏按钮应直接运行该项，按住 ⌥ 点击应出现完整菜单。
 - 执行记录：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`，每行一个 JSON 对象，1 MiB 分段、单条输出 16 KiB 截断、保留 7 天；可用 `jq -c` 逐行查看。元信息是否解析正确看菜单栏「已安装插件」。
 - 完整规范：App 仓库 `README.md` 5.2~5.5、`DESIGN.md` 第 6 节。
