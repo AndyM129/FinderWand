@@ -280,7 +280,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - 主 App 侧定义统一的 `FWContext`（Swift `Codable`）：每次构建请求或动作执行构造一次，序列化为 JSON 临时文件，文件路径通过 `FW_CONTEXT_FILE` 传入脚本。**结构化信息以 JSON 为准**；高频标量另以 `FW_*` 环境变量给出，仅作便利视图，不承载数组、可空值或富化属性。
 - 链路：扩展 `menu(for:)` 采集 `menuKind` / `targetedURL()` / `selectedItemURLs()` → IPC request JSON → 主 App 构造 `FWContext` 并写上下文文件 → 并行执行插件脚本（`phase=build`）→ 解析菜单规格 → 用户点击时扩展在 action 中重新采集并回传 → 主 App 构造动作期 `FWContext`（`phase=action`）→ 执行动作。
-- 上下文文件生命周期：跟随单次脚本执行，执行结束后删除；生成在 App 配置目录的 `contexts/` 临时子目录（目录 0700、文件 0600，脚本以同一用户运行只读），文件名 `ctx-<requestId>-<UUID>.json` 带 `requestId` 且由 UUID 保证唯一（同一次构建请求有多个插件上下文）。构建期与后台动作由宿主 `defer` 删除；终端动作由一次性 `.command` 脚本结束时删除，`FWContextFile.cleanupStale()` 在启动与每次生成时清 10 分钟以上残留兜底。上下文文件不进运行日志。
+- 上下文文件生命周期：跟随单次脚本执行，执行结束后删除；生成在 App 配置目录的 `contexts/` 临时子目录（每次生成都把目录权限校正为 0700，文件为 0600，脚本以同一用户运行只读），文件名 `ctx-<requestId>-<UUID>.json` 带 `requestId` 且由 UUID 保证唯一（同一次构建请求有多个插件上下文）。构建期与后台动作由宿主 `defer` 删除；终端动作由一次性 `.command` 脚本结束时删除。`FWContextFile.cleanupStale()` 在启动与每次生成时清 10 分钟以上残留兜底，但会跳过本进程仍在使用的上下文，避免长任务被误删；上下文文件不进运行日志。
 - 字段分层（**插件只对强保证项做关键分支**）：
 
 | 层 | 字段（JSON 内 camelCase） | 定义与来源 |
@@ -298,7 +298,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 | 尽力而为 | `items[]` 的 `isDirectory` / `extension` / `size` / `uti` / `tags` | 主 App 用 `URLResourceValues` 富化，失败静默省略该字段 |
 
 - `cwd` 规则：优先 `targetDir`，其次 `windowDir`，都没有时取用户 Home，并把实际来源写入 `cwdSource`。**不允许出现空串 cwd**——现状 `currentDirectoryPath()` 在 `targetedURL()` 为 nil 时返回空串，导致插件 `dir="${FW_CURRENT_DIR:-$1}"` 兜底失效。实证右键链路 `cwdSource` 14/14 为 `targetDir`（即实际兜底链为 `targetDir → home`），工具栏链路 2/2 为 `windowDir`。
-- 工具栏入口与右键不同源：工具栏由自研启动器 `.app` 承载，上下文来自 AppleScript 读 Finder 最前窗口；其 `menuKind` 记为 `toolbarItemMenu` 仅在扩展侧工具栏项触发时成立，启动器触发时应标为 `toolbar` 的独立语义并置 `windowDir`，不假设与右键链路等价。
+- 工具栏入口与右键不同源：工具栏由自研启动器 `.app` 承载，上下文来自 JXA 读 Finder 最前窗口；JXA 直接返回 `{currentDir, selected}` JSON，Swift `Codable` 解码，不以换行切分路径，因此文件名中的换行、引号、中文与首尾空格都能无损保留。其 `menuKind` 记为 `toolbarItemMenu` 仅在扩展侧工具栏项触发时成立，启动器触发时应标为 `toolbar` 的独立语义并置 `windowDir`，不假设与右键链路等价。
 
 ## 6.3、脚本可见形式（契约 v2）
 
@@ -319,6 +319,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
   "targetDir": "/Users/andy/A",
   "targetIsDirectory": true,
   "selected": ["/Users/andy/A/B.txt"],
+  "items": [{ "path": "/Users/andy/A/B.txt", "isDirectory": false, "extension": "txt", "size": 128, "uti": "public.plain-text", "tags": [] }],
   "selectedCount": 1,
   "firstPath": "/Users/andy/A/B.txt",
   "cwd": "/Users/andy/A",

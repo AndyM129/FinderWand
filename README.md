@@ -151,7 +151,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 契约 v2（`main.sh` 元信息必须写 `schema: 2`，旧契约插件会被明确拒绝并提示升级）：
 
-- 结构化上下文写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里：`schema` / `requestId` / `phase`（`build` / `action`）/ `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `targetDir` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `plugin` / `app`，动作期另有 `contextAgeMs` / `contextFallback`。完整分层与示例见 `DESIGN.md` 6.2 / 6.3。
+- 结构化上下文写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里：`schema` / `requestId` / `phase`（`build` / `action`）/ `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `items`（与 `selected` 同序的尽力而为文件属性）/ `targetDir` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `plugin` / `app`，动作期另有 `contextAgeMs` / `contextFallback`。完整分层与示例见 `DESIGN.md` 6.2 / 6.3。
 - 宿主**不注入位置参数**（留给插件自定义用途），工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空），用 `$PWD` 取当前目录。
 - `FW_*` 便利视图（缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `FW_PLUGIN_VERSION` / `FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。
 - **不提供有损的多路径环境变量**：多选一律读 JSON 的 `selected` 数组。模板 `Resources/TemplatePlugin/main.sh` 的 `fw_selected_paths()` 用 `/usr/bin/jq -j '.selected[]? | . + "\u0000"'` 输出 NUL 分隔、`read -r -d ''` 逐项读取，路径含换行/引号/中文时无损；无 jq 时回退 `python3`。
@@ -163,7 +163,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 1. 菜单栏「Finder 工具栏」中选择插件 →「生成按钮…」，Finder 会选中生成的按钮（位于 `~/Applications/FinderWand Toolbar/`）。
 2. 按住 ⌘ 把它拖到 Finder 窗口的工具栏上。移除时按住 ⌘ 拖出。
-3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，上下文来自 AppleScript 读取的 Finder 最前窗口（`menuKind=toolbar`、`windowDir`），同样经 `FW_CONTEXT_FILE` 传递。只有一个菜单项时直接执行，多个时弹出菜单。
+3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，上下文来自 JXA 读取的 Finder 最前窗口（`menuKind=toolbar`、`windowDir`），目录与选中项先以 JSON 无损传给宿主，再经 `FW_CONTEXT_FILE` 传给插件。只有一个菜单项时直接执行，多个时弹出菜单。
 4. 第一次点击时系统会询问是否允许 FinderWand 控制「访达」，请选择允许。
 
 示例（点击按钮即打开终端并与 Finder 上下分屏）：

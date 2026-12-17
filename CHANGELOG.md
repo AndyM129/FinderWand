@@ -10,8 +10,9 @@
 
 ## 1.1、新增
 
-- 右键菜单上下文契约 v2：结构化 `FWContext` 由 `FW_CONTEXT_FILE` 指向的 JSON 文件传给插件，含 `schema` / `requestId` / `phase` / `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `targetDir` / `targetIsDirectory` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `plugin` / `app`；动作期另有 `contextAgeMs` / `contextFallback`。
+- 右键菜单上下文契约 v2：结构化 `FWContext` 由 `FW_CONTEXT_FILE` 指向的 JSON 文件传给插件，含 `schema` / `requestId` / `phase` / `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `items`（同序的尽力而为文件属性）/ `targetDir` / `targetIsDirectory` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `plugin` / `app`；动作期另有 `contextAgeMs` / `contextFallback`。
 - 19 个 `FW_*` 便利视图（高频标量）与上下文文件生命周期管理：`contexts/` 目录 0700、文件 0600、单次脚本执行后删除、10 分钟残留兜底；终端动作的一次性脚本结束自删上下文文件并在 `exec` 登录 shell 前 `unset` 全部键。
+- 工具栏 Finder 上下文改用 JSON 无损传输，路径包含换行、引号、中文或首尾空格时不再被分行或裁剪。
 - 动作期上下文重采样：点击菜单项时扩展在该菜单的 action 中重新采集 `targetedURL()` / `selectedItemURLs()`，宿主构造 `phase=action` 的新上下文与新上下文文件，并记 `contextAgeMs`；采集失败才退回构建期快照并记 `contextFallback=snapshot`。
 - 结构化 JSONL 运行日志：`logs/run-YYYY-MM-DD.001.jsonl`，每行一个完整 JSON 对象；单文件 1 MiB 分段、单条输出 16 KiB 截断（头尾保留 + 省略标记）、按本地日历日保留 7 天、段数异常写一条 `event=logCap` 并发一次通知且不丢日志。可用 `jq -c` 逐行解析，失败提示与通知点击打开当日首段。
 - `schema: 2` 契约校验：未声明或声明为 1 的 v1 插件被明确拒绝并给出可操作升级提示，覆盖右键菜单提示项、工具栏点击通知、安装器校验、菜单栏插件详情与工具栏按钮列表；高于当前支持的 schema 提示升级宿主。

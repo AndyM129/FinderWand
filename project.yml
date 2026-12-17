@@ -117,6 +117,7 @@ targets:
       - path: Sources/FWContext.swift
       - path: Sources/FWContextFile.swift
       - path: Sources/FWActionContext.swift
+      - path: Sources/FinderToolbarContextBridge.swift
       - path: Sources/FWRunLog.swift
       - path: Sources/PluginMetadata.swift
       - path: Sources/ReleaseNotesView.swift

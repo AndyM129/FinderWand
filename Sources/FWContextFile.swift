@@ -6,6 +6,11 @@ import Foundation
 /// 不承载数组、可空对象或富化属性。多选一律读 JSON 的 `selected` 数组。
 enum FWContextFile {
 
+    /// 当前宿主进程仍在使用的上下文文件。长任务可以超过 staleInterval，
+    /// 清理残留时必须排除这些文件，直到调用方明确 remove。
+    private static let activeLock = NSLock()
+    private static var activePaths: Set<String> = []
+
     /// 环境变量键（宿主与插件的唯一约定面）
     enum EnvKey {
         static let contextFile = "FW_CONTEXT_FILE"
@@ -80,6 +85,8 @@ enum FWContextFile {
         try manager.createDirectory(at: targetDirectory,
                                     withIntermediateDirectories: true,
                                     attributes: [.posixPermissions: 0o700])
+        // createDirectory 对已存在目录不会重新应用 attributes，显式修复权限漂移。
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: targetDirectory.path)
         cleanupStale(in: targetDirectory)
 
         var enriched = context
@@ -91,14 +98,22 @@ enum FWContextFile {
             .joined()
         let url = targetDirectory
             .appendingPathComponent("ctx-\(readableID)-\(UUID().uuidString).json")
-        try enriched.jsonData().write(to: url, options: .atomic)
-        // 脚本以同一用户运行，只读即可；不写、不执行
-        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        do {
+            try enriched.jsonData().write(to: url, options: .atomic)
+            // 脚本以同一用户运行，只读即可；不写、不执行。目录已先收紧到 0700，
+            // 因此原子写入到 chmod 之间也不会被其他本机用户读取。
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } catch {
+            try? manager.removeItem(at: url)
+            throw error
+        }
+        markActive(url)
 
         return FWScriptEnvironment(context: enriched, fileURL: url)
     }
 
     static func remove(_ url: URL) {
+        markInactive(url)
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -110,9 +125,10 @@ enum FWContextFile {
         let files = (try? manager.contentsOfDirectory(at: targetDirectory,
                                                        includingPropertiesForKeys: [.creationDateKey])) ?? []
         let cutoff = Date().addingTimeInterval(-staleInterval)
+        let active = activePathSnapshot(fileManager: manager)
         var removed = 0
 
-        for file in files where file.pathExtension == "json" {
+        for file in files where file.pathExtension == "json" && !active.contains(activeKey(file)) {
             let created = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
             if created < cutoff {
                 try? manager.removeItem(at: file)
@@ -120,6 +136,32 @@ enum FWContextFile {
             }
         }
         return removed
+    }
+
+    private static func markActive(_ url: URL) {
+        activeLock.lock()
+        activePaths.insert(activeKey(url))
+        activeLock.unlock()
+    }
+
+    private static func markInactive(_ url: URL) {
+        activeLock.lock()
+        activePaths.remove(activeKey(url))
+        activeLock.unlock()
+    }
+
+    /// 同时清掉已被终端脚本自行删除的登记项，避免进程内集合长期增长。
+    private static func activePathSnapshot(fileManager: FileManager) -> Set<String> {
+        activeLock.lock()
+        activePaths = activePaths.filter { fileManager.fileExists(atPath: $0) }
+        let snapshot = activePaths
+        activeLock.unlock()
+        return snapshot
+    }
+
+    /// `/var` 与 `/private/var` 等同一路径可能有不同文本形式，登记与扫描统一规范化。
+    private static func activeKey(_ url: URL) -> String {
+        url.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     /// app 元信息层：来自 Info.plist 与用户偏好，零采集成本

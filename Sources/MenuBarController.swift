@@ -655,7 +655,7 @@ final class MenuBarController: NSObject {
             if let rejection = plugin.metadata.schemaRejection(pluginID: plugin.id) {
                 // 旧契约插件不生成/重生成按钮，但已有按钮仍可移除
                 addInfoItem(to: detail, "升级提示", rejection)
-                if let button = button {
+                if button != nil {
                     let remove = NSMenuItem(title: "移除按钮", action: #selector(removeToolbarButton(_:)), keyEquivalent: "")
                     remove.target = self
                     remove.representedObject = plugin

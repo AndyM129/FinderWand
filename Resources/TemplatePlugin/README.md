@@ -57,7 +57,7 @@
 
 # 6、运行环境与调试
 
-- 结构化上下文：写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里（`schema` / `phase` / `menuKind` / `target` / `selected` / `cwd` / `plugin` / `app` 等字段）。宿主**不注入位置参数**，位置参数留给插件自定义用途；工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空）。
+- 结构化上下文：写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里（`schema` / `phase` / `menuKind` / `target` / `selected` / `items` / `cwd` / `plugin` / `app` 等字段）；`items` 与 `selected` 同序并提供尽力而为的文件属性。宿主**不注入位置参数**，位置参数留给插件自定义用途；工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空）。
 - `FW_*` 便利视图（缺失或可空时为空串）：`FW_ENTRY`、`FW_PHASE`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_FIRST_PATH`、`FW_SELECTED_COUNT`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `_VERSION` / `_DIR`、`FW_APP_VERSION` / `FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。**不提供有损的多路径环境变量**，多选一律读 JSON 的 `selected` 数组；模板里的 `fw_selected_paths()` 用 `jq -j` 输出 NUL 分隔以保证路径含换行/引号/中文时无损，无 jq 时回退 `python3`。
 - 本地看输出：先 `printf '{"selected":["/tmp/a"]}' > /tmp/ctx.json`，再 `FW_ENTRY=toolbar FW_CONTEXT_FILE=/tmp/ctx.json ./main.sh`；语法检查 `bash -n main.sh`。
 - 执行记录：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`，每行一个 JSON 对象，1 MiB 分段、单条输出 16 KiB 截断、保留 7 天；可用 `jq -c` 逐行查看。元信息是否解析正确看菜单栏「已安装插件」。

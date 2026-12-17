@@ -20,26 +20,6 @@ final class ToolbarActionHandler: NSObject {
     /// 工具栏场景运行插件的超时（秒）：不在右键菜单的 2.5s 等待链路上，放宽到 5s
     private let buildTimeout: TimeInterval = 5
 
-    /// 读取 Finder 当前窗口目录与选中项：第一行是目录，其余每行一个选中项
-    /// 最前窗口没有对应目录（如「最近使用」、搜索结果）时取桌面。
-    private static let finderContextScript = """
-    tell application id "com.apple.finder"
-        set out to ""
-        try
-            if (count of Finder windows) > 0 then
-                set out to POSIX path of (target of Finder window 1 as alias)
-            end if
-        end try
-        if out is "" then set out to POSIX path of (desktop as alias)
-        try
-            repeat with x in (selection as alias list)
-                set out to out & linefeed & POSIX path of x
-            end repeat
-        end try
-        return out
-    end tell
-    """
-
     /// 一次工具栏点击的来源信息：上下文、插件信息与插件运行起点（菜单构建时刻）
     private struct ToolbarOrigin {
         let context: FWContext
@@ -233,25 +213,17 @@ final class ToolbarActionHandler: NSObject {
 
     private func readFinderContext() -> (currentDir: String, selected: [String], error: String?) {
         let result = PluginService.shared.run(executable: "/usr/bin/osascript",
-                                              args: ["-e", Self.finderContextScript],
+                                              args: ["-l", "JavaScript", "-e", FinderToolbarContextBridge.script],
                                               context: nil,
                                               timeout: 10)
         guard result.status == 0 else {
             return ("", [], result.output.isEmpty ? "osascript 退出码 \(result.status)" : result.output)
         }
 
-        let lines = result.output
-            .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            // 目录统一去掉尾部斜杠（根目录除外），与右键菜单传入的格式一致
-            .map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-
-        guard let currentDir = lines.first else {
-            return ("", [], "未读到 Finder 当前目录")
+        guard let sample = FinderToolbarContextBridge.decode(result.output) else {
+            return ("", [], "Finder 返回了无法解析的上下文 JSON")
         }
-
-        return (currentDir, Array(lines.dropFirst()), nil)
+        return (sample.currentDir, sample.selected, nil)
     }
 
     // MARK: - 弹出菜单

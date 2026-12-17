@@ -106,6 +106,40 @@ final class FWContextFileTests: XCTestCase {
         XCTAssertEqual(scriptContext.cwd, value.cwd)
     }
 
+    /// 已存在目录即使权限漂移，生成上下文时也必须恢复为 0700
+    func testMakeRepairsExistingContextDirectoryPermissions() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fw-ctx-mode-\(UUID().uuidString)", isDirectory: true)
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: directory) }
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+
+        let scriptContext = try FWContextFile.make(context(), directory: directory)
+        defer { FWContextFile.remove(scriptContext.fileURL) }
+
+        let attributes = try manager.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+    }
+
+    /// 长任务持有的上下文即使超过 staleInterval，也不能被并发清理误删
+    func testCleanupStaleKeepsActiveContextUntilRemoved() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fw-ctx-active-\(UUID().uuidString)", isDirectory: true)
+        let manager = FileManager.default
+        defer { try? manager.removeItem(at: directory) }
+
+        let scriptContext = try FWContextFile.make(context(), directory: directory)
+        try manager.setAttributes([.creationDate: Date().addingTimeInterval(-3600)],
+                                  ofItemAtPath: scriptContext.fileURL.path)
+
+        XCTAssertEqual(FWContextFile.cleanupStale(in: directory), 0)
+        XCTAssertTrue(manager.fileExists(atPath: scriptContext.fileURL.path))
+
+        FWContextFile.remove(scriptContext.fileURL)
+        XCTAssertFalse(manager.fileExists(atPath: scriptContext.fileURL.path))
+    }
+
     /// 终端脚本与后台执行注入的是同一份便利视图，且交互 shell 启动前全部 unset
     func testTerminalScriptUsesTheSameEnvironmentAsBackgroundRun() {
         let file = URL(fileURLWithPath: "/tmp/ctx-req-T2-1.json")

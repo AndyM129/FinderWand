@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// 契约 v2 的结构化上下文（DESIGN.md 6.2 / 6.3）
 ///
@@ -28,6 +29,8 @@ struct FWContext: Codable, Equatable {
     var targetIsDirectory: Bool?
     /// 无损路径数组，取代 v1 以换行拼接的 `FW_SELECTED_PATHS`
     var selected: [String]
+    /// 与 selected 同序的尽力而为文件属性；读取失败时保留 path，其余字段省略
+    var items: [Item]
     var selectedCount: Int
     var firstPath: String?
     /// 绝不为空串：targetDir → windowDir → Home
@@ -52,12 +55,36 @@ struct FWContext: Codable, Equatable {
         let dir: String
     }
 
+    struct Item: Codable, Equatable {
+        let path: String
+        let isDirectory: Bool?
+        let fileExtension: String?
+        let size: Int?
+        let uti: String?
+        let tags: [String]?
+
+        enum CodingKeys: String, CodingKey {
+            case path
+            case isDirectory
+            case fileExtension = "extension"
+            case size
+            case uti
+            case tags
+        }
+    }
+
     struct HostInfo: Codable, Equatable {
         let version: String
         let channel: String
         let configDir: String
         let pluginsDir: String
         let logPath: String
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schema, requestId, phase, entry, menuKind, target, targetDir, targetIsDirectory
+        case selected, items, selectedCount, firstPath, cwd, cwdSource, windowDir, appearance
+        case contextAgeMs, contextFallback, plugin, app
     }
 
     /// 从扩展侧 build / action 请求 JSON 构造上下文。
@@ -73,6 +100,7 @@ struct FWContext: Codable, Equatable {
         // NSNull / 缺字段都归为 nil：空白处右键没有「被点击的项目」
         self.target = request[FWIPC.RequestKey.target] as? String
         self.selected = request[FWIPC.RequestKey.selected] as? [String] ?? []
+        self.items = self.selected.map(Self.enrichedItem)
         self.windowDir = request[FWIPC.RequestKey.windowDir] as? String
         self.appearance = request[FWIPC.RequestKey.appearance] as? String ?? "light"
 
@@ -103,6 +131,32 @@ struct FWContext: Codable, Equatable {
         }
     }
 
+    /// 兼容已生成但尚未包含 `items` 的早期 v2 上下文文件。
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try values.decode(Int.self, forKey: .schema)
+        requestId = try values.decode(String.self, forKey: .requestId)
+        phase = try values.decode(String.self, forKey: .phase)
+        entry = try values.decode(String.self, forKey: .entry)
+        menuKind = try values.decode(String.self, forKey: .menuKind)
+        target = try values.decodeIfPresent(String.self, forKey: .target)
+        targetDir = try values.decodeIfPresent(String.self, forKey: .targetDir)
+        targetIsDirectory = try values.decodeIfPresent(Bool.self, forKey: .targetIsDirectory)
+        selected = try values.decode([String].self, forKey: .selected)
+        items = try values.decodeIfPresent([Item].self, forKey: .items)
+            ?? selected.map(Self.enrichedItem)
+        selectedCount = try values.decode(Int.self, forKey: .selectedCount)
+        firstPath = try values.decodeIfPresent(String.self, forKey: .firstPath)
+        cwd = try values.decode(String.self, forKey: .cwd)
+        cwdSource = try values.decode(String.self, forKey: .cwdSource)
+        windowDir = try values.decodeIfPresent(String.self, forKey: .windowDir)
+        appearance = try values.decode(String.self, forKey: .appearance)
+        contextAgeMs = try values.decodeIfPresent(Int.self, forKey: .contextAgeMs)
+        contextFallback = try values.decodeIfPresent(String.self, forKey: .contextFallback)
+        plugin = try values.decodeIfPresent(PluginInfo.self, forKey: .plugin)
+        app = try values.decodeIfPresent(HostInfo.self, forKey: .app)
+    }
+
     func jsonData() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -111,5 +165,21 @@ struct FWContext: Codable, Equatable {
 
     static func decode(_ data: Data) throws -> FWContext {
         try JSONDecoder().decode(FWContext.self, from: data)
+    }
+
+    /// 主 App 侧同步富化；扩展仍只负责采集路径，不在 menu(for:) 中做文件属性查询。
+    private static func enrichedItem(path: String) -> Item {
+        let url = URL(fileURLWithPath: path)
+        let keys: Set<URLResourceKey> = [
+            .isDirectoryKey, .fileSizeKey, .contentTypeKey, .tagNamesKey
+        ]
+        let values = try? url.resourceValues(forKeys: keys)
+        let fileExtension = url.pathExtension.isEmpty ? nil : url.pathExtension
+        return Item(path: path,
+                    isDirectory: values?.isDirectory,
+                    fileExtension: fileExtension,
+                    size: values?.fileSize,
+                    uti: values?.contentType?.identifier,
+                    tags: values?.tagNames)
     }
 }

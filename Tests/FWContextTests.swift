@@ -58,6 +58,43 @@ final class FWContextTests: XCTestCase {
         XCTAssertEqual(decoded?.firstPath, tricky.first)
     }
 
+    /// selected 保留原始路径；items 为每个选中项提供可选的同步文件属性
+    func testSelectedItemsAreEnrichedAndRoundTripLosslessly() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("fw-items-\(UUID().uuidString)", isDirectory: true)
+        let directory = root.appendingPathComponent("Folder", isDirectory: true)
+        let file = root.appendingPathComponent(" line\nbreak.txt")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("abc".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let selected = [file.path, directory.path]
+        let context = try XCTUnwrap(FWContext(request: request([FWIPC.RequestKey.selected: selected])))
+        let decoded = try FWContext.decode(context.jsonData())
+
+        XCTAssertEqual(decoded.selected, selected)
+        XCTAssertEqual(decoded.items.map(\.path), selected)
+        XCTAssertEqual(decoded.items[0].isDirectory, false)
+        XCTAssertEqual(decoded.items[0].fileExtension, "txt")
+        XCTAssertEqual(decoded.items[0].size, 3)
+        XCTAssertFalse(decoded.items[0].uti?.isEmpty ?? true)
+        XCTAssertEqual(decoded.items[1].isDirectory, true)
+        XCTAssertNil(decoded.items[1].fileExtension)
+    }
+
+    /// 早期 v2 上下文还没有 items；升级后仍应可读，并按 selected 恢复富化项
+    func testDecodeContextWithoutItemsRemainsBackwardCompatible() throws {
+        let selected = ["/tmp/legacy.txt"]
+        let context = try XCTUnwrap(FWContext(request: request([FWIPC.RequestKey.selected: selected])))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: context.jsonData()) as? [String: Any])
+        object.removeValue(forKey: "items")
+
+        let decoded = try FWContext.decode(JSONSerialization.data(withJSONObject: object))
+
+        XCTAssertEqual(decoded.selected, selected)
+        XCTAssertEqual(decoded.items.map(\.path), selected)
+    }
+
     func testCwdNeverEmptyAndFallsBackByPriority() {
         let home = FWIPC.realHomeDirectory
         let onlyHome = FWContext(request: request([FWIPC.RequestKey.target: NSNull()]))
