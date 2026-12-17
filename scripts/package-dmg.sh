@@ -227,7 +227,8 @@ hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || hdiutil detach "$MOUNT_DIR" -forc
 # 转成压缩只读 dmg
 hdiutil convert "$RW_DMG" -format UDZO -o "$DMG"
 rm -f "$RW_DMG"
-shasum -a 256 "$DMG" > "$DMG.sha256"
+# 校验文件只写产物文件名，下载到任意目录后都可直接执行 `shasum -a 256 -c`。
+(cd "$DIST" && shasum -a 256 "${DMG:t}" > "${DMG:t}.sha256")
 
 rm -rf "$STAGING"
 
