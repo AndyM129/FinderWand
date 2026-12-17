@@ -244,7 +244,8 @@ final class ToolbarActionHandler: NSObject {
         append(nodes, to: menu)
 
         // 菜单栏 App 没有窗口，直接 popUp(in: nil) 时菜单会被立即关闭（实测 1s 内返回 false）。
-        // 做法：在鼠标处放一个透明的小窗口，激活本 App 并让它成为 key 窗口，再以它为宿主弹出菜单。
+        // 在鼠标处放一个不激活的透明锚点窗口作为宿主；不得激活本 App 或抢走 Finder 的焦点，
+        // 否则按住 Option 点击 Finder 工具栏时会干扰当前标签页。
         let location = NSEvent.mouseLocation
         let anchor = NSPanel(contentRect: NSRect(x: location.x, y: location.y, width: 1, height: 1),
                              styleMask: [.borderless, .nonactivatingPanel],
@@ -258,17 +259,13 @@ final class ToolbarActionHandler: NSObject {
 
         // 先等启动器退出：启动器退出时系统可能把焦点交还 Finder，菜单会随之关闭
         whenLaunchersExited {
-            NSApp.activate(ignoringOtherApps: true)
-            anchor.makeKeyAndOrderFront(nil)
+            anchor.orderFrontRegardless()
 
-            // 等激活完成再弹：激活是异步的，未完成时弹出的菜单会随激活过程关闭
-            self.whenActive {
+            // 等锚点窗口进入窗口服务器再弹出；无需激活 FinderWand。
+            DispatchQueue.main.async {
                 let chosen = menu.popUp(positioning: nil, at: .zero, in: anchor.contentView)
                 anchor.orderOut(nil)
-                if !chosen {
-                    // 未选择任何项时把焦点还给 Finder
-                    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
-                }
+                _ = chosen
             }
         }
     }
@@ -282,19 +279,6 @@ final class ToolbarActionHandler: NSObject {
                 $0.bundleIdentifier?.hasPrefix(prefix) == true
             }
             if !running || Date() > deadline {
-                body()
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: check)
-            }
-        }
-        check()
-    }
-
-    /// 本 App 激活完成（或最多等 1s）后在主线程执行
-    private func whenActive(_ body: @escaping () -> Void) {
-        let deadline = Date().addingTimeInterval(1)
-        func check() {
-            if NSApp.isActive || Date() > deadline {
                 body()
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: check)
