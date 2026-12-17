@@ -87,6 +87,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
+          # workflow_dispatch 的新 tag 必须绑定本次构建提交；否则 GitHub 会默认指向仓库默认分支。
+          target_commitish: ${{ github.sha }}
           name: ${{ steps.meta.outputs.tag }}
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           body_path: .build/release-notes.md
