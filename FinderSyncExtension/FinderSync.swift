@@ -223,18 +223,15 @@ class FinderSync: FIFinderSync {
 
     /// 生成按当前系统深浅色着色的 SF Symbol 图标（禁用项变暗）
     private static func tintedSymbol(_ name: String, accessibilityDescription: String, enabled: Bool, isDark: Bool) -> NSImage? {
-        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: accessibilityDescription) else {
-            return nil
-        }
-
         var color: NSColor = isDark ? .white : .black
         if !enabled {
             // 与置灰标题保持一致：降低不透明度
             color = color.withAlphaComponent(0.35)
         }
 
-        let configuration = NSImage.SymbolConfiguration(paletteColors: [color])
-        let tinted = base.withSymbolConfiguration(configuration) ?? base
+        guard let tinted = MenuItemImage.symbol(named: name,
+                                                accessibilityDescription: accessibilityDescription,
+                                                color: color) else { return nil }
         tinted.isTemplate = false
         return tinted
     }

@@ -329,7 +329,8 @@ final class ToolbarActionHandler: NSObject {
             return image
         }
 
-        if let name = node.sfimage, let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) {
+        if let name = node.sfimage,
+           let image = MenuItemImage.symbol(named: name, accessibilityDescription: nil) {
             image.isTemplate = true
             return image
         }

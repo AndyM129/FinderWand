@@ -129,7 +129,9 @@ targets:
       - path: Sources/TerminalSplit.swift
       - path: Sources/AppSettings.swift
       - path: Sources/SingleInstanceCoordinator.swift
+      - path: Sources/MenuImageEncoder.swift
       - path: Shared/FWIPC.swift
+      - path: Shared/MenuItemImage.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
