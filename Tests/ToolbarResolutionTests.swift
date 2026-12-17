@@ -27,6 +27,27 @@ final class ToolbarResolutionTests: XCTestCase {
         XCTAssertEqual(items.map(\.title), ["A", "B"])
     }
 
+    func testPrimaryActionExecutesDirectlyAmongMultipleItems() {
+        let nodes = PluginOutputParser.parse("""
+        默认动作 | bash=/usr/bin/true primary=true
+        更多操作 | bash=/usr/bin/false
+        """)
+
+        guard case let .execute(node) = ToolbarResolution(nodes, preferPrimary: true) else {
+            return XCTFail("多个一级项中唯一有效 primary 应直接执行")
+        }
+        XCTAssertEqual(node.title, "默认动作")
+    }
+
+    func testOptionClickAlwaysShowsFullMenu() {
+        let nodes = PluginOutputParser.parse("默认动作 | bash=/usr/bin/true primary=true")
+
+        guard case let .menu(items) = ToolbarResolution(nodes, preferPrimary: false, forceMenu: true) else {
+            return XCTFail("⌥ 点击应显示完整菜单")
+        }
+        XCTAssertEqual(items.map(\.title), ["默认动作"])
+    }
+
     func testSingleItemWithChildrenShowsItsSubmenu() {
         let nodes = PluginOutputParser.parse("""
         分组

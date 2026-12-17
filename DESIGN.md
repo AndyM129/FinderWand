@@ -247,7 +247,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 - 工程 target `FinderWandToolbarLauncher`（`ToolbarLauncher/main.swift`），作为模板放在宿主 `Contents/Resources/`，`LSBackgroundOnly`：不进 Dock、不被激活。
 - 生成按钮（`ToolbarButtonManager`）：复制模板到 `~/Applications/<宿主名> Toolbar/<插件标题>.app`，改写 Info.plist（BundleID `<宿主 BundleID>.toolbar.<插件 id>`、显示名、`FWHostBundleID`、`FWToolbarPluginID`、签名串 `FWToolbarSignature`），写入多尺寸 icns、ad-hoc 重签名，再把同一图形设为 Finder 自定义图标。开发版与正式版目录分开。
-- 点击：启动器发分布式通知 `<宿主 BundleID>.toolbar`（object 为插件 id）后退出；宿主未运行时带 `-FWToolbarPluginID <id>` 拉起宿主。不用 URL Scheme，避免网页通过链接触发本机插件。
+- 点击：启动器在启动瞬间读取 `CGEventSource.flagsState(.combinedSessionState)` 的 Option 状态，随分布式通知 `<宿主 BundleID>.toolbar` 的 `userInfo`（object 为插件 id）传给已运行宿主；宿主未运行时随 `-FWToolbarPluginID <id> -FWToolbarOptionKey YES|NO` 启动参数传递。实机验证按住 ⌥ 点击仍会启动启动器，且宿主可据此分流；不用 URL Scheme，避免网页通过链接触发本机插件。
 - 同步：宿主启动、安装或卸载插件、系统切换明暗模式时，删除失效按钮（插件已卸载或不再声明 `toolbar`，移到废纸篓），签名串变化（标题、图标、明暗模式、宿主版本、模板）时原地重新生成，已拖到工具栏的按钮路径不变、继续有效。
 - 图标：按模板图片处理，只用图形的不透明度，深色模式着浅灰、浅色模式着深灰，写成多尺寸 icns；图形占画布 68%，与 Finder 工具栏系统图标的视觉尺寸对齐（按验收截图测量，系统图标约 30-32px，原 80% 占比时约 36px 偏大）。`sf:` 符号用 `pointSize: 256, weight: .medium` 取图：图形缩到工具栏尺寸后线条才与系统按钮相当（按截图测量，系统图标线宽中位数约 3px @30px 高，归一化到 30px 高时 `regular` 2.49px 偏细、`medium` 2.80px、`semibold` 3.12px 略重、`bold` 3.55px；SF Symbol 字重为离散档位，传中间值会被吸附到相邻档，无法连续微调）。Finder 工具栏里的 App 图标不会自动随外观反色，因此由宿主在切换外观时重绘。
 - 图标底板（macOS 26）：Tahoe 会把不符合圆角方形规范的 App 图标缩小并放到灰色圆角方形底板上，工具栏里因此显示「灰底 + 白图」；Finder 自定义图标不受此处理。生成按钮时用 `NSWorkspace.setIcon` 把同一着色图形设为自定义图标，工具栏里只显示图形本身。
@@ -257,7 +257,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 
 1. 用 AppleScript 读 Finder 最前窗口的目录与选中项（没有目录时取桌面），首次需要「自动化」授权控制「访达」。
 2. 以 `FW_ENTRY=toolbar` 运行插件，超时 5s（不在右键菜单的 2.5s 等待链路上）。
-3. 按输出决定（`ToolbarResolution`）：只有一个一级项（分隔线不计）且可执行时直接执行；唯一一级项带子菜单时直接弹出其子菜单；其余弹出整份菜单，支持多级子菜单。
+3. 按输出决定（`ToolbarResolution`）：普通点击时唯一有效的一级 `primary=true` 项优先直接执行；未声明 primary 时，只有一个一级项（分隔线不计）且可执行才直接执行；唯一一级项带子菜单时直接弹出其子菜单；其余弹出整份菜单。⌥ 点击无条件弹出完整菜单，支持多级子菜单。
 4. 弹菜单：菜单栏 App 没有窗口，`popUp(in: nil)` 的菜单会被立即关闭。做法是等启动器退出、激活宿主，在鼠标处放一个透明面板作为宿主视图再弹出；未选择时把焦点还给 Finder。
 
 ## 5.4、终端分屏（`split=`）

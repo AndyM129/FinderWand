@@ -17,6 +17,12 @@ final class ToolbarActionHandler: NSObject {
     /// 宿主未运行时，启动器拉起宿主所带的启动参数名（`-FWToolbarPluginID <id>`）
     static let launchArgumentKey = "FWToolbarPluginID"
 
+    /// 宿主未运行时，启动器拉起宿主所带的 Option 修饰键参数名
+    static let launchOptionArgumentKey = "FWToolbarOptionKey"
+
+    /// 宿主已运行时，启动器经分布式通知传递 Option 修饰键的 userInfo 键
+    static let optionKeyUserInfoKey = "optionKey"
+
     /// 工具栏场景运行插件的超时（秒）：不在右键菜单的 2.5s 等待链路上，放宽到 5s
     private let buildTimeout: TimeInterval = 5
 
@@ -40,19 +46,20 @@ final class ToolbarActionHandler: NSObject {
                                                             suspensionBehavior: .deliverImmediately)
 
         if let pluginID = UserDefaults.standard.string(forKey: Self.launchArgumentKey), !pluginID.isEmpty {
-            handleClick(pluginID: pluginID)
+            handleClick(pluginID: pluginID, forceMenu: UserDefaults.standard.bool(forKey: Self.launchOptionArgumentKey))
         }
     }
 
     @objc private func handleNotification(_ notification: Notification) {
         guard let pluginID = notification.object as? String, !pluginID.isEmpty else { return }
 
-        handleClick(pluginID: pluginID)
+        let forceMenu = (notification.userInfo?[Self.optionKeyUserInfoKey] as? NSNumber)?.boolValue ?? false
+        handleClick(pluginID: pluginID, forceMenu: forceMenu)
     }
 
     // MARK: - 点击处理
 
-    private func handleClick(pluginID: String) {
+    private func handleClick(pluginID: String, forceMenu: Bool) {
         guard let plugin = PluginService.shared.installedPlugins().first(where: { $0.id == pluginID }) else {
             UserNotifier.notify(title: "FinderWand", body: "⚠️ 未找到插件「\(pluginID)」，可在菜单栏「Finder 工具栏」中移除该按钮")
             return
@@ -82,11 +89,11 @@ final class ToolbarActionHandler: NSObject {
 
         // 读 Finder、跑插件都是阻塞调用，放到后台；弹菜单回主线程
         PluginService.shared.actionQueue.async {
-            self.buildAndRun(plugin: plugin, name: name)
+            self.buildAndRun(plugin: plugin, name: name, forceMenu: forceMenu)
         }
     }
 
-    private func buildAndRun(plugin: PluginService.InstalledPlugin, name: String) {
+    private func buildAndRun(plugin: PluginService.InstalledPlugin, name: String, forceMenu: Bool) {
         let service = PluginService.shared
         let builtAt = Date()
         let context = readFinderContext()
@@ -160,7 +167,7 @@ final class ToolbarActionHandler: NSObject {
 
         let origin = ToolbarOrigin(context: baseContext, plugin: pluginInfo, pluginName: name, builtAt: builtAt)
 
-        switch ToolbarResolution(nodes) {
+        switch ToolbarResolution(nodes, preferPrimary: !forceMenu, forceMenu: forceMenu) {
         case .none:
             UserNotifier.notify(title: "FinderWand", body: "插件「\(name)」当前没有可用的操作")
 

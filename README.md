@@ -142,6 +142,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
   - `split=true` / `split=vertical` / `split=horizontal`：配合 `terminal=`，在新终端窗口运行，并与 Finder 窗口等分屏幕（上下 / 上下 / 左右）。
   - `href=<url>`：点击打开链接。
   - `disabled=true`：不可点击（置灰）。
+  - `primary=true`：标记工具栏按钮普通点击时优先直接执行的一级动作。仅有一个有效的一级 `primary` 时生效；按住 ⌥ 点击始终显示完整菜单。
   - `sfimage=<SF Symbol 名>`：菜单项图标（随深浅色自动着色）。
   - `image=<插件文件夹内的相对路径或 base64 图片>`：菜单项图片（16pt，原样显示），与 `sfimage` 同时给出时优先用它。
 - 脚本不输出任何行即不显示，可用于条件显示/隐藏。
@@ -164,7 +165,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 1. 菜单栏「Finder 工具栏」中选择插件 →「生成按钮…」，Finder 会选中生成的按钮（位于 `~/Applications/FinderWand Toolbar/`）。
 2. 按住 ⌘ 把它拖到 Finder 窗口的工具栏上。移除时按住 ⌘ 拖出。
-3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，上下文来自 JXA 读取的 Finder 最前窗口（`menuKind=toolbar`、`windowDir`），目录与选中项先以 JSON 无损传给宿主，再经 `FW_CONTEXT_FILE` 传给插件。只有一个菜单项时直接执行，多个时弹出菜单。
+3. 点击按钮时，插件以 `FW_ENTRY=toolbar` 运行，上下文来自 JXA 读取的 Finder 最前窗口（`menuKind=toolbar`、`windowDir`），目录与选中项先以 JSON 无损传给宿主，再经 `FW_CONTEXT_FILE` 传给插件。普通点击会优先直接执行唯一有效的一级 `primary=true` 项；未声明 primary 时保持原规则，即只有一个菜单项才直接执行。按住 ⌥ 点击始终弹出完整菜单。
 4. 第一次点击时系统会询问是否允许 FinderWand 控制「访达」，请选择允许。
 
 示例（点击按钮即打开终端并与 Finder 上下分屏）：
@@ -176,7 +177,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 # entries: [toolbar]
 # toolbarIcon: sf:apple.terminal
 # ---
-echo "在终端打开 | terminal=true split=vertical"
+echo "在终端打开 | terminal=true split=vertical primary=true"
 ```
 
 ## 5.6、说明文档

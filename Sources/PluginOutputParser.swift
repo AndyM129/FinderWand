@@ -68,6 +68,9 @@ final class MenuNode {
     var action: PluginAction?
     var children: [MenuNode] = []
 
+    /// `primary=true` 的工具栏默认动作标记
+    var isPrimary = false
+
     /// SF Symbol 图标名（sfimage=）
     var sfimage: String?
 
@@ -109,6 +112,7 @@ final class MenuNode {
 ///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）。
 ///       - `href=<url>` 表示点击打开链接。
 ///       - `disabled=true` 表示不可点击（置灰）。
+///       - `primary=true` 标记工具栏普通点击优先直接执行的一级动作；⌥ 点击仍显示完整菜单。
 ///       - `sfimage=<SF Symbol 名>` 为菜单项加图标（图标会按当前深浅色着色）。
 ///       - `image=<插件文件夹内的相对路径 | base64 图片>` 为菜单项加图片（原样显示，16pt），与 `sfimage` 同时给出时优先用 `image`。
 ///   - 脚本输出为空即不贡献任何菜单项（实现条件显示/隐藏）。
@@ -162,6 +166,7 @@ enum PluginOutputParser {
         if params["disabled"] == "true" {
             node.enabled = false
         }
+        node.isPrimary = params["primary"] == "true"
 
         node.sfimage = params["sfimage"]
         node.image = params["image"]

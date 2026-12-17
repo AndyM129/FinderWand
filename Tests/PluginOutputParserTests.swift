@@ -131,6 +131,12 @@ final class PluginOutputParserTests: XCTestCase {
         XCTAssertEqual(nodes[1].image, "icon.png")
     }
 
+    func testPrimaryFlag() {
+        let nodes = PluginOutputParser.parse("默认动作 | bash=/usr/bin/true primary=true")
+
+        XCTAssertTrue(nodes[0].isPrimary)
+    }
+
     func testFinderRenameCapability() {
         let nodes = PluginOutputParser.parse("新建 | bash=/bin/true finderRename=true")
 
