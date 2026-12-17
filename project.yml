@@ -127,6 +127,7 @@ targets:
       - path: Sources/TerminalApp.swift
       - path: Sources/TerminalSplit.swift
       - path: Sources/AppSettings.swift
+      - path: Sources/SingleInstanceCoordinator.swift
       - path: Shared/FWIPC.swift
     settings:
       base:

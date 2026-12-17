@@ -24,12 +24,16 @@
 - 内置插件模板、市场仓库全部插件与本机插件统一迁移到 `FW_CONTEXT_FILE` / `FW_*` 契约；多选改用 `jq -j` NUL 分隔无损读取。
 - 文档同步：`README` 4.3 / 5.2 / 5.4 / 5.5 / 6.3、`DESIGN` 第 2 节现状、第 3.3 节示例与第 6 节契约、`Resources/TemplatePlugin/README.md`、市场仓库 README。
 
-## 1.3、移除
+## 1.3、修复
+
+- 修复从不同 Xcode / DerivedData 路径启动多个同 Bundle ID 调试 App 时，菜单栏同时出现多个 FinderWand-Dev 的问题；新实例会在创建菜单栏项前精确终止旧 PID，并在并发启动时只保留一个胜者。
+
+## 1.4、移除
 
 - 移除 v1 的 `FW_CURRENT_DIR`、有损换行拼接的 `FW_SELECTED_PATHS`、位置参数 `$1` 当前目录 / `$2..` 选中项，以及由 `bash=` 命令路径推导 `FW_PLUGIN_DIR` 的做法。
 - 移除 `~/.config/FinderWand/run.log` 单文件 + `run.log.1` 轮转机制，改由 `logs/` 下的 JSONL 分段日志承载。
 
-## 1.4、升级提示（v1.6.0 → v2.0.0）
+## 1.5、升级提示（v1.6.0 → v2.0.0）
 
 - **这是破坏性重构**：v1 插件不会被兼容执行，宿主会明确提示「需升级到 v2 契约」。升级前请先把本机插件与市场仓库插件更新到 v2 版本（本机插件已迁移，市场仓库可从「安装插件」重新拉取）。
 - 插件改造要点：`main.sh` 头部 `schema: 2`、`minAppVersion: 2.0.0`；用 `$PWD` 取当前目录；单路径与计数用 `FW_FIRST_PATH` / `FW_SELECTED_COUNT`；多选从 `FW_CONTEXT_FILE` 的 `selected` 数组无损读取（模板 `fw_selected_paths()` 可直接复用）。
