@@ -296,6 +296,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 | 元信息 | `plugin.id` / `plugin.version` / `plugin.dir`、`app.version` / `app.channel` / `app.configDir` / `app.pluginsDir` / `app.logPath` | 来自 `PluginMetadata`、`AppInfo`、`AppSettings`，零采集成本 |
 | 尽力而为 | `windowDir` | 最前 Finder 窗口目录（AppleScript `target of Finder window 1`），**不保证是右键所在窗口**，不得用于关键分支。右键链路扩展侧不采集，实证 14/14 为 null；仅工具栏 AppleScript 链路有值 |
 | 尽力而为 | `appearance` | `light` / `dark`，扩展侧已读 `AppleInterfaceStyle`，主 App 透传；SwiftBar 有 `OS_APPEARANCE` 先例 |
+| 尽力而为 | `optionKey` | 触发菜单时是否按住 Option；右键由扩展通过 `CGEventSource` 采样，工具栏由启动器传入。插件可据此在构建时输出替代的子菜单 |
 | 尽力而为 | `items[]` 的 `isDirectory` / `extension` / `size` / `uti` / `tags` | 主 App 用 `URLResourceValues` 富化，失败静默省略该字段 |
 
 - `cwd` 规则：优先 `targetDir`，其次 `windowDir`，都没有时取用户 Home，并把实际来源写入 `cwdSource`。**不允许出现空串 cwd**——现状 `currentDirectoryPath()` 在 `targetedURL()` 为 nil 时返回空串，导致插件 `dir="${FW_CURRENT_DIR:-$1}"` 兜底失效。实证右键链路 `cwdSource` 14/14 为 `targetDir`（即实际兜底链为 `targetDir → home`），工具栏链路 2/2 为 `windowDir`。
@@ -304,8 +305,8 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 ## 6.3、脚本可见形式（契约 v2）
 
 - **不再用位置参数传递上下文**：v2 不传 `$1 = 当前目录`、`$2..$n = 选中项`，也不再有 `[ "$1" = "--action" ]` 这类与上下文语义冲突的 workaround。位置参数留给插件自定义用途（宿主不注入）。
-- 上下文 JSON 另有 `contextAgeMs` / `contextFallback` 两个动作期字段（见 6.4），**不设 `FW_*` 便利视图**：便利视图只承载高频标量，键集合固定为下列 19 个，新鲜度语义由插件读 JSON 判断。
-- 环境变量（便利视图，缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID`、`FW_PLUGIN_VERSION`、`FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。
+- 上下文 JSON 另有 `contextAgeMs` / `contextFallback` 两个动作期字段（见 6.4），**不设 `FW_*` 便利视图**：便利视图只承载高频标量，键集合固定为下列 20 个，新鲜度语义由插件读 JSON 判断。
+- 环境变量（便利视图，缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID`、`FW_PLUGIN_VERSION`、`FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_OPTION_KEY`、`FW_WINDOW_DIR`。`FW_OPTION_KEY` 恒为 `true` 或 `false`，用于插件按 Option 交互切换菜单结构。
 - **不提供有损的多路径环境变量**：多选一律从 `FW_CONTEXT_FILE` 的 `selected` 数组读取。取消 `FW_SELECTED_PATHS`（换行拼接，路径含换行即歧义）与由 `bash=` 命令路径推导 `FW_PLUGIN_DIR` 的做法（现状 `bash=/bin/ls` 会得到 `/bin`）；`FW_PLUGIN_DIR` 一律取构建期插件目录。`FW_FIRST_PATH` 是单个路径标量而非拼接结果，路径自身含换行时值仍可含换行且无歧义，但需无损遍历时应读 JSON。
 - 上下文 JSON 示例：
 
@@ -327,6 +328,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
   "cwdSource": "targetDir",
   "windowDir": null,
   "appearance": "dark",
+  "optionKey": false,
   "plugin": { "id": "OpenIn", "version": "1.2.0", "dir": "~/.config/FinderWandPlugins/OpenIn" },
   "app": { "version": "2.0.0", "channel": "release", "configDir": "~/.config/FinderWand", "pluginsDir": "~/.config/FinderWandPlugins", "logPath": "~/.config/FinderWand/logs" }
 }
@@ -343,7 +345,7 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 - 上下文记 `contextAgeMs`（动作期上下文相对菜单构建时刻的间隔）供日志与插件判断；扩展 action 中读不到时置 null 并在日志记 `contextFallback=snapshot`，此时才退回构建期上下文。这一分支是否会出现由 6.5 的实证定案。
 - 终端动作同步：`TerminalLaunchScript` 生成的一次性脚本只注入必要标量，并把 `FW_CONTEXT_FILE` 指向动作期上下文文件；脚本自删时上下文文件由宿主按生命周期清理，不随终端会话驻留。
 - 落地方式（T3）：
-  - 扩展用同一个 `sampledRequestFields()` 在 `menu(for:)` 与 `runAction(_:)` 采集 `selected` / `target` / `appearance`，并附带 `resampled`（`selectedItemURLs()` 非 nil 才为 true）；`targetedURL()` 为 nil 写 `NSNull`，属空白右键正常语义，不算采集失败。action 请求另带新建的 `id`（动作 requestId）、`actionId`、`phase=action`、`entry=contextMenu`，文件名同 `id`。
+  - 扩展用同一个 `sampledRequestFields()` 在 `menu(for:)` 与 `runAction(_:)` 采集 `selected` / `target` / `appearance` / `optionKey`，并附带 `resampled`（`selectedItemURLs()` 非 nil 才为 true）；`targetedURL()` 为 nil 写 `NSNull`，属空白右键正常语义，不算采集失败。action 请求另带新建的 `id`（动作 requestId）、`actionId`、`phase=action`、`entry=contextMenu`，文件名同 `id`。
   - `menuKind` / `entry` / `windowDir` 在 action 中取不到，由主 App 按 `FWActionContext.Origin`（`buildRequestId` → 构建期上下文 + 构建时刻）回填；重采样的 `target` / `selected` / `appearance` 一律以 action 请求为准。`Origin` 在主 App 串行队列上有界保存（64 个，超限留最近 32 个），不塞进 `StoredAction`。
   - `StoredAction` 只保存动作规格、`buildRequestId` 与失败通知所需文案；`PluginService.ActionInvocation` 把「规格 + 已解析的动作期上下文」作为值整体交给动作队列，避免并发读共享状态。
   - `FWActionContext.resolve` 在重采样成功时写 `contextAgeMs = 动作执行时刻 − 构建请求创建时刻`；`resampled=false`（或缺该字段）时置 `contextAgeMs=null`、`contextFallback=snapshot`，退回 `Origin` 的构建期快照并记一条日志；两者都不可用时拒绝该动作并记日志，不伪造上下文。该分支是否会出现由 6.5 的实证定案。

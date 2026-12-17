@@ -105,6 +105,7 @@ class FinderSync: FIFinderSync {
             // 契约 v2：原样保留被 Control-click 的目标，不再只推断成目录
             FWIPC.RequestKey.target: controller.targetedURL()?.path ?? NSNull(),
             FWIPC.RequestKey.appearance: Self.isDarkAppearance ? "dark" : "light",
+            FWIPC.RequestKey.optionKey: CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate),
             FWIPC.RequestKey.resampled: selected != nil
         ]
     }

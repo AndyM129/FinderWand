@@ -25,12 +25,15 @@ enum SplitDirection: String, Equatable {
     case vertical
     /// 水平方向（左右分屏）：Finder 在左、终端在右，`split=horizontal`
     case horizontal
+    /// 当前屏幕居中显示终端，不调整 Finder 窗口，`split=center`
+    case center
 
     /// 解析 `split=` 的值；不识别的值（含 `false`）视为不分屏
     init?(parameter: String?) {
         switch parameter?.lowercased() {
         case "true", "vertical": self = .vertical
         case "horizontal": self = .horizontal
+        case "center": self = .center
         default: return nil
         }
     }
@@ -48,7 +51,7 @@ struct BashCommand {
     let notifyOnFailure: Bool
     /// 命令成功后，是否把 NUL 结尾的标准输出作为文件路径交给 Finder 选中并进入重命名
     let finderRename: Bool
-    /// 在终端运行时与 Finder 窗口分屏的方向；nil 表示不分屏，后台执行时忽略
+/// 在终端运行时的窗口布局；nil 表示不调整窗口，后台执行时忽略
     var split: SplitDirection? = nil
 }
 
@@ -109,7 +112,7 @@ final class MenuNode {
 ///       - `finderRename=true` 表示后台命令成功后，标准输出必须是一个 NUL 结尾的绝对路径；
 ///         宿主会在 Finder 中选中该文件并发送 Return 进入系统原生重命名模式。
 ///       - `split=true|vertical|horizontal` 配合 `terminal=`：在新终端窗口运行，并与 Finder 窗口按方向等分屏幕
-///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）。
+///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）；`split=center` 在当前屏幕居中显示终端，不调整 Finder。
 ///       - `href=<url>` 表示点击打开链接。
 ///       - `disabled=true` 表示不可点击（置灰）。
 ///       - `primary=true` 标记工具栏普通点击优先直接执行的一级动作；⌥ 点击仍显示完整菜单。

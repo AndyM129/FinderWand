@@ -139,7 +139,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
   - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。终端里只显示命令的输出，不显示 `cd`、`FW_*` 环境变量与命令行本身。
   - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」；取值对应终端驱动的 id，新增终端时可直接写新 id。
   - 只写 `terminal=`、不写 `bash=`：只打开终端并 cd 到当前目录。
-  - `split=true` / `split=vertical` / `split=horizontal`：配合 `terminal=`，在新终端窗口运行，并与 Finder 窗口等分屏幕（上下 / 上下 / 左右）。
+  - `split=true` / `split=vertical` / `split=horizontal`：配合 `terminal=`，在新终端窗口运行，并与 Finder 窗口等分屏幕（上下 / 上下 / 左右）；`split=center` 不调整 Finder，在当前屏幕居中显示 3:2 的终端窗口，优先取可用高度的 80%。
   - `href=<url>`：点击打开链接。
   - `disabled=true`：不可点击（置灰）。
   - `primary=true`：标记工具栏按钮普通点击时优先直接执行的一级动作。仅有一个有效的一级 `primary` 时生效；按住 ⌥ 点击始终显示完整菜单。
@@ -153,9 +153,9 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 
 契约 v2（`main.sh` 元信息必须写 `schema: 2`，旧契约插件会被明确拒绝并提示升级）：
 
-- 结构化上下文写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里：`schema` / `requestId` / `phase`（`build` / `action`）/ `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `items`（与 `selected` 同序的尽力而为文件属性）/ `targetDir` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `plugin` / `app`，动作期另有 `contextAgeMs` / `contextFallback`。完整分层与示例见 `DESIGN.md` 6.2 / 6.3。
+- 结构化上下文写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里：`schema` / `requestId` / `phase`（`build` / `action`）/ `entry` / `menuKind` / `target`（可为 null）/ `selected`（无损路径数组）/ `items`（与 `selected` 同序的尽力而为文件属性）/ `targetDir` / `selectedCount` / `firstPath` / `cwd` / `cwdSource` / `windowDir` / `appearance` / `optionKey` / `plugin` / `app`，动作期另有 `contextAgeMs` / `contextFallback`。完整分层与示例见 `DESIGN.md` 6.2 / 6.3。
 - 宿主**不注入位置参数**（留给插件自定义用途），工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空），用 `$PWD` 取当前目录。
-- `FW_*` 便利视图（缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `FW_PLUGIN_VERSION` / `FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。
+- `FW_*` 便利视图（缺失或可空时为空串）：`FW_CONTEXT_FILE`、`FW_PHASE`、`FW_ENTRY`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_SELECTED_COUNT`、`FW_FIRST_PATH`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `FW_PLUGIN_VERSION` / `FW_PLUGIN_DIR`、`FW_APP_VERSION`、`FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_OPTION_KEY`、`FW_WINDOW_DIR`。`FW_OPTION_KEY` 为 `true` 时，插件可在右键菜单构建阶段输出替代的子菜单。
 - **不提供有损的多路径环境变量**：多选一律读 JSON 的 `selected` 数组。模板 `Resources/TemplatePlugin/main.sh` 的 `fw_selected_paths()` 用 `/usr/bin/jq -j '.selected[]? | . + "\u0000"'` 输出 NUL 分隔、`read -r -d ''` 逐项读取，路径含换行/引号/中文时无损；无 jq 时回退 `python3`。
 - 点击菜单项时扩展在 action 中重新采集上下文，宿主构造 `phase=action` 的新上下文与上下文文件，并记 `contextAgeMs`；采集失败才退回构建期快照并记 `contextFallback=snapshot`（见 `DESIGN.md` 6.4）。
 

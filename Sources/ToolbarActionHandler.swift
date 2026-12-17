@@ -113,7 +113,8 @@ final class ToolbarActionHandler: NSObject {
         // 契约 v2：工具栏入口与右键不同源，上下文来自 AppleScript 读取的最前 Finder 窗口，
         // 记为 menuKind=toolbar 并置 windowDir；结构化信息由 FW_CONTEXT_FILE 传递
         guard let baseContext = toolbarContext(currentDir: context.currentDir,
-                                               selected: context.selected) else { return }
+                                               selected: context.selected,
+                                               optionKey: forceMenu) else { return }
         let pluginInfo = FWContext.PluginInfo(
             id: plugin.id,
             version: plugin.metadata.version,
@@ -182,7 +183,7 @@ final class ToolbarActionHandler: NSObject {
     }
 
     /// 工具栏入口的上下文：windowDir 来自 AppleScript 读到的最前 Finder 窗口
-    private func toolbarContext(currentDir: String, selected: [String]) -> FWContext? {
+    private func toolbarContext(currentDir: String, selected: [String], optionKey: Bool) -> FWContext? {
         let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle")?.lowercased() == "dark"
         let request: [String: Any] = [
             FWIPC.RequestKey.id: UUID().uuidString,
@@ -192,7 +193,8 @@ final class ToolbarActionHandler: NSObject {
             FWIPC.RequestKey.windowDir: currentDir,
             FWIPC.RequestKey.phase: FWIPC.Phase.build,
             FWIPC.RequestKey.entry: FWIPC.Entry.toolbar,
-            FWIPC.RequestKey.appearance: isDark ? "dark" : "light"
+            FWIPC.RequestKey.appearance: isDark ? "dark" : "light",
+            FWIPC.RequestKey.optionKey: optionKey
         ]
         return FWContext(request: request)
     }

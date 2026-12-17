@@ -28,6 +28,7 @@ final class FWContextTests: XCTestCase {
         XCTAssertEqual(context?.phase, "build")
         XCTAssertEqual(context?.entry, "contextMenu")
         XCTAssertEqual(context?.appearance, "dark")
+        XCTAssertFalse(context?.optionKey ?? true)
         XCTAssertNil(context?.target)
         XCTAssertEqual(context?.selected, ["/Users/a/F"])
         XCTAssertEqual(context?.selectedCount, 1)
@@ -56,6 +57,21 @@ final class FWContextTests: XCTestCase {
         XCTAssertEqual(decoded?.selected, tricky, "路径含换行/引号/中文/空格时不得有损")
         XCTAssertEqual(decoded?.selectedCount, 4)
         XCTAssertEqual(decoded?.firstPath, tricky.first)
+    }
+
+    func testOptionKeySurvivesRequestAndJSONRoundTrip() throws {
+        let context = try XCTUnwrap(FWContext(request: request([FWIPC.RequestKey.optionKey: true])))
+
+        XCTAssertTrue(context.optionKey)
+        XCTAssertTrue(try FWContext.decode(context.jsonData()).optionKey)
+    }
+
+    func testDecodeContextWithoutOptionKeyRemainsBackwardCompatible() throws {
+        let context = try XCTUnwrap(FWContext(request: request()))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: context.jsonData()) as? [String: Any])
+        object.removeValue(forKey: "optionKey")
+
+        XCTAssertFalse(try FWContext.decode(JSONSerialization.data(withJSONObject: object)).optionKey)
     }
 
     /// selected 保留原始路径；items 为每个选中项提供可选的同步文件属性

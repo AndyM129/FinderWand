@@ -57,6 +57,8 @@ enum FWIPC {
         static let entry = "entry"
         static let appearance = "appearance"
         static let windowDir = "windowDir"
+        /// 触发菜单时是否按住 Option；供插件按需改变菜单结构
+        static let optionKey = "optionKey"
         static let actionId = "actionId"
         /// 扩展在 action 中能否重新采集 `selectedItemURLs()`（DESIGN.md 6.4）
         /// false 时主 App 退回构建期上下文并记 `contextFallback=snapshot`

@@ -108,6 +108,9 @@ final class TerminalLaunchScriptTests: XCTestCase {
         let script = TerminalSplit.appleScript(for: driver)
 
         XCTAssertTrue(script.contains("set scriptPath to item 4 of argv"))
+        XCTAssertTrue(script.contains("direction is \"center\""))
+        XCTAssertTrue(script.contains("(H * 4) div 5"))
+        XCTAssertTrue(script.contains("direction is not \"center\""))
         XCTAssertTrue(script.contains("create window with default profile command launchCommand"))
         XCTAssertFalse(script.contains("write text"))
         XCTAssertTrue(script.hasSuffix("end run\n"))

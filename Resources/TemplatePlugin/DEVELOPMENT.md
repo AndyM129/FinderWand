@@ -86,7 +86,7 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 | `param0`、`param1`、… | 按顺序传给可执行文件，每个键对应一个参数。例如 `bash=/bin/echo param0="hello world" param1=FinderWand` 会传入两个参数。编号从 `0` 开始且不得跳号，解析在第一个缺失编号处停止。 |
 | `href` | 打开 URL，例如 `href=https://example.com`。打开本地文件或目录时使用编码后的 `file://` URL，例如 `href=file:///tmp/My%20Folder`。不要与 `bash` 或 `terminal` 混用；当前解析器优先取 `href`。 |
 | `terminal` | `true` 跟随 FinderWand 的终端设置，`iterm` 或 `terminal` 分别指定 iTerm 或系统终端，`false` 表示不走终端。配合 `bash` 时在终端执行；只有 `terminal` 时打开终端并进入上下文工作目录。 |
-| `split` | 配合 `terminal` 使用：`vertical`（或 `true`）让 Finder 和终端上下分屏，`horizontal` 左右分屏。不走终端时无效。 |
+| `split` | 配合 `terminal` 使用：`vertical`（或 `true`）让 Finder 和终端上下分屏，`horizontal` 左右分屏，`center` 保持 Finder 不变并在当前屏幕居中显示 3:2 的终端窗口（优先取可用高度的 80%）。不走终端时无效。 |
 | `disabled` | `disabled=true` 将项目置灰，适合只读信息或暂不可用的操作。 |
 | `primary` | `primary=true` 标记工具栏普通点击优先直接执行的一级动作。只有一个有效的一级 primary 才生效；⌥ 点击始终显示完整菜单。右键菜单忽略该标记。 |
 | `notify` | `notify=false` 关闭该动作的失败通知，不关闭日志。例如后台命令非零退出时不弹通知，但仍可查 JSONL。它不控制 `main.sh` 构建失败或超时的提示。 |
@@ -103,7 +103,7 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 
 # 4、两种入口怎么用
 
-**右键菜单**（`entries` 含 `contextMenu`）：在任意目录或选中文件后呼出 Finder 右键菜单即可看到菜单项，改完 `main.sh` 下次呼出即生效。
+**右键菜单**（`entries` 含 `contextMenu`）：在任意目录或选中文件后呼出 Finder 右键菜单即可看到菜单项，改完 `main.sh` 下次呼出即生效。按住 ⌥ 呼出时，`FW_OPTION_KEY=true`；脚本可据此保留默认菜单，或额外输出二级菜单。模板的 `Option Key Example` 展示了后者。
 
 **工具栏按钮**（`entries` 含 `toolbar`），一次性配置三步：
 
@@ -126,7 +126,7 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 # 6、运行环境与调试
 
 - 结构化上下文：写在 `FW_CONTEXT_FILE` 指向的 JSON 文件里（`schema` / `phase` / `menuKind` / `target` / `selected` / `cwd` / `plugin` / `app` 等字段）。宿主**不注入位置参数**，位置参数留给插件自定义用途；工作目录已设为 `context.cwd`（`targetDir` → `windowDir` → home，绝不为空）。
-- `FW_*` 便利视图（缺失或可空时为空串）：`FW_ENTRY`、`FW_PHASE`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_FIRST_PATH`、`FW_SELECTED_COUNT`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `_VERSION` / `_DIR`、`FW_APP_VERSION` / `FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_WINDOW_DIR`。多选一律读 JSON 的 `selected` 数组。
+- `FW_*` 便利视图（缺失或可空时为空串）：`FW_ENTRY`、`FW_PHASE`、`FW_MENU_KIND`、`FW_TARGET_PATH`、`FW_TARGET_DIR`、`FW_FIRST_PATH`、`FW_SELECTED_COUNT`、`FW_REQUEST_ID`、`FW_PLUGIN_ID` / `_VERSION` / `_DIR`、`FW_APP_VERSION` / `FW_APP_CHANNEL`、`FW_PLUGINS_DIR`、`FW_CONFIG_DIR`、`FW_LOG_PATH`、`FW_APPEARANCE`、`FW_OPTION_KEY`、`FW_WINDOW_DIR`。`FW_OPTION_KEY` 恒为 `true` 或 `false`，用于构建 Option 交互菜单；多选一律读 JSON 的 `selected` 数组。
 - `main.sh` 里的 `fw_selected_paths()` 用 `jq -j '.selected[]? | . + "\u0000"'` 输出 NUL 分隔，bash 用 `while IFS= read -r -d ''` 逐项读入 `SELECTED` 数组，保证路径含换行 / 引号 / 中文时无损；无 jq 时回退 `python3`。开发自己的插件可直接复用该函数。
 - 本地看输出：先 `printf '{"selected":["/tmp/a"]}' > /tmp/ctx.json`，再 `FW_ENTRY=toolbar FW_CONTEXT_FILE=/tmp/ctx.json ./main.sh`；确认一级 `Example: Open in Terminal` 带 `primary=true`，语法检查 `bash -n main.sh`。真实验证时，普通点击工具栏按钮应直接运行该项，按住 ⌥ 点击应出现完整菜单。
 - 执行记录：`~/.config/FinderWand/logs/run-YYYY-MM-DD.001.jsonl`，每行一个 JSON 对象，1 MiB 分段、单条输出 16 KiB 截断、保留 7 天；可用 `jq -c` 逐行查看。元信息是否解析正确看菜单栏「已安装插件」。

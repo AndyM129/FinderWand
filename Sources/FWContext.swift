@@ -39,6 +39,8 @@ struct FWContext: Codable, Equatable {
     var cwdSource: String
     var windowDir: String?
     var appearance: String
+    /// 构建或动作触发时是否按住 Option；用于插件提供替代菜单交互
+    var optionKey: Bool
     /// 动作期上下文相对菜单构建时刻的间隔（毫秒）；无可用构建时刻或走快照兜底时为 nil
     /// 仅存在于上下文 JSON，不进入 `FW_*` 便利视图（DESIGN.md 6.4）
     var contextAgeMs: Int?
@@ -83,7 +85,7 @@ struct FWContext: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case schema, requestId, phase, entry, menuKind, target, targetDir, targetIsDirectory
-        case selected, items, selectedCount, firstPath, cwd, cwdSource, windowDir, appearance
+        case selected, items, selectedCount, firstPath, cwd, cwdSource, windowDir, appearance, optionKey
         case contextAgeMs, contextFallback, plugin, app
     }
 
@@ -103,6 +105,7 @@ struct FWContext: Codable, Equatable {
         self.items = self.selected.map(Self.enrichedItem)
         self.windowDir = request[FWIPC.RequestKey.windowDir] as? String
         self.appearance = request[FWIPC.RequestKey.appearance] as? String ?? "light"
+        self.optionKey = request[FWIPC.RequestKey.optionKey] as? Bool ?? false
 
         var isDirectory: ObjCBool = false
         if let target, FileManager.default.fileExists(atPath: target, isDirectory: &isDirectory) {
@@ -151,6 +154,7 @@ struct FWContext: Codable, Equatable {
         cwdSource = try values.decode(String.self, forKey: .cwdSource)
         windowDir = try values.decodeIfPresent(String.self, forKey: .windowDir)
         appearance = try values.decode(String.self, forKey: .appearance)
+        optionKey = try values.decodeIfPresent(Bool.self, forKey: .optionKey) ?? false
         contextAgeMs = try values.decodeIfPresent(Int.self, forKey: .contextAgeMs)
         contextFallback = try values.decodeIfPresent(String.self, forKey: .contextFallback)
         plugin = try values.decodeIfPresent(PluginInfo.self, forKey: .plugin)

@@ -53,6 +53,7 @@ final class FWContextFileTests: XCTestCase {
         XCTAssertEqual(env[FWContextFile.EnvKey.configDir], "/Users/a/.config/FinderWand")
         XCTAssertEqual(env[FWContextFile.EnvKey.logPath], "/Users/a/.config/FinderWand/logs")
         XCTAssertEqual(env[FWContextFile.EnvKey.appearance], "dark")
+        XCTAssertEqual(env[FWContextFile.EnvKey.optionKey], "false")
         XCTAssertEqual(env[FWContextFile.EnvKey.windowDir], "/Users/a/A")
     }
 
@@ -82,6 +83,13 @@ final class FWContextFileTests: XCTestCase {
         let scalarKeys = FWContextFile.EnvKey.all.filter { $0 != FWContextFile.EnvKey.firstPath }
         XCTAssertFalse(scalarKeys.compactMap { env[$0] }.contains { $0.contains("\n") },
                        "便利视图不得用换行拼接路径数组")
+    }
+
+    func testEnvironmentExposesOptionKey() {
+        let env = FWContextFile.environment(for: context([FWIPC.RequestKey.optionKey: true]),
+                                            file: URL(fileURLWithPath: "/tmp/ctx.json"))
+
+        XCTAssertEqual(env[FWContextFile.EnvKey.optionKey], "true")
     }
 
     /// 上下文文件：0600、文件名带 requestId、JSON 可解码且多路径无损

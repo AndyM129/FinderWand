@@ -86,8 +86,9 @@ final class PluginOutputParserTests: XCTestCase {
         A | bash=/usr/bin/true terminal=true split=true
         B | bash=/usr/bin/true terminal=true split=Vertical
         C | bash=/usr/bin/true terminal=iterm split=horizontal
-        D | bash=/usr/bin/true terminal=true split=false
-        E | bash=/usr/bin/true terminal=true
+        D | bash=/usr/bin/true terminal=true split=center
+        E | bash=/usr/bin/true terminal=true split=false
+        F | bash=/usr/bin/true terminal=true
         """)
 
         let commands: [BashCommand] = nodes.compactMap {
@@ -95,7 +96,7 @@ final class PluginOutputParserTests: XCTestCase {
             return nil
         }
 
-        XCTAssertEqual(commands.map(\.split), [.vertical, .vertical, .horizontal, nil, nil])
+        XCTAssertEqual(commands.map(\.split), [.vertical, .vertical, .horizontal, .center, nil, nil])
     }
 
     func testTerminalWithoutBashOnlyChangesDirectory() {

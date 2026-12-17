@@ -31,13 +31,14 @@ enum FWContextFile {
         static let configDir = "FW_CONFIG_DIR"
         static let logPath = "FW_LOG_PATH"
         static let appearance = "FW_APPEARANCE"
+        static let optionKey = "FW_OPTION_KEY"
         static let windowDir = "FW_WINDOW_DIR"
 
         /// 全部键；终端脚本在结束时据此逐个 unset，避免污染交互式 shell
         static let all: [String] = [
             contextFile, phase, entry, menuKind, targetPath, targetDir, selectedCount, firstPath,
             requestId, pluginID, pluginVersion, pluginDir, appVersion, appChannel, pluginsDir,
-            configDir, logPath, appearance, windowDir
+            configDir, logPath, appearance, optionKey, windowDir
         ]
     }
 
@@ -72,6 +73,7 @@ enum FWContextFile {
             EnvKey.configDir: app?.configDir ?? "",
             EnvKey.logPath: app?.logPath ?? "",
             EnvKey.appearance: context.appearance,
+            EnvKey.optionKey: context.optionKey ? "true" : "false",
             EnvKey.windowDir: context.windowDir ?? ""
         ]
     }
