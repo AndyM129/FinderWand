@@ -34,6 +34,7 @@
 - 手动触发的 v2.0.0 预发布从 `Unreleased` 生成 Release Notes，避免 RC 说明为空；正式 tag 仍读取归档后的版本段。
 - 测试版更新检查会识别后续 RC，以及营销版本号同为 `2.0.0` 的正式版，避免 RC 用户被版本比较挡住。
 - 发布产物的 `.sha256` 只记录 DMG 文件名，不再包含 GitHub Runner 的绝对路径，下载后可直接执行标准校验命令。
+- GitHub Actions 生成 RC tag 与 App 构建时间时统一使用 `Asia/Shanghai`，不再沿用 Runner 默认的 UTC。
 
 ## 1.4、移除
 

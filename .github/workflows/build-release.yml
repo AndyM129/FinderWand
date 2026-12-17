@@ -20,6 +20,9 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      # RC tag 与 App 内构建时间统一使用项目维护者当前时区。
+      TZ: Asia/Shanghai
     steps:
       - name: Checkout
         uses: actions/checkout@v4
