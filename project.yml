@@ -121,6 +121,9 @@ targets:
       - path: Sources/FinderRenameService.swift
       - path: Sources/FWRunLog.swift
       - path: Sources/PluginMetadata.swift
+      - path: Sources/PluginInstaller.swift
+      - path: Sources/AppInfo.swift
+      - path: Sources/UpdateReleaseSelector.swift
       - path: Sources/ReleaseNotesView.swift
       - path: Sources/GitHubRepo.swift
       - path: Sources/ToolbarResolution.swift

@@ -66,11 +66,21 @@ xcodebuild \
 
 APP="$DERIVED_DATA/Build/Products/Release/$APP_NAME.app"
 PLIST="$APP/Contents/Info.plist"
+SHORT_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")"
+if [[ -n "${LABEL:-}" ]]; then
+  # 由调用方（如 CI）显式指定 label，保证 dmg 命名、App 元信息与 Release tag 一致
+  LABEL="$LABEL"
+elif [[ "$CHANNEL" == "beta" ]]; then
+  LABEL="v${SHORT_VER}-beta-${GIT_SHA}-${TIMESTAMP}"
+else
+  LABEL="v${SHORT_VER}"
+fi
 
 # 注入构建渠道与元信息，供 App 内版本显示（M2 使用）
 plutil -replace FWBuildChannel -string "$CHANNEL" "$PLIST"
 plutil -replace FWGitCommit -string "$GIT_SHA" "$PLIST"
 plutil -replace FWBuildTimestamp -string "$TIMESTAMP" "$PLIST"
+plutil -replace FWReleaseTag -string "$LABEL" "$PLIST"
 
 # 修改了 App 顶层 Info.plist 后需重新签名。
 # 从内到外签名（禁止 --deep）：
@@ -86,16 +96,6 @@ else
   codesign --force --sign - --timestamp=none "$APPEX"
 fi
 codesign --force --sign - --timestamp=none "$APP"
-
-SHORT_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")"
-if [[ -n "${LABEL:-}" ]]; then
-  # 由调用方（如 CI）显式指定 label，保证 dmg 命名与 Release tag 一致
-  LABEL="$LABEL"
-elif [[ "$CHANNEL" == "beta" ]]; then
-  LABEL="v${SHORT_VER}-beta-${GIT_SHA}-${TIMESTAMP}"
-else
-  LABEL="v${SHORT_VER}"
-fi
 
 # 组装 dmg 内容：App + 指向 /Applications 的软链 + 「已阻止打开」的修复说明
 STAGING="$DIST/staging"

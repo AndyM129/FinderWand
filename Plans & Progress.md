@@ -410,7 +410,7 @@
 | T5 | `schema: 2` 与旧插件明确拒绝 | `PluginMetadata` 升 schema 并校验；宿主对 schema ≠ 2 给可操作提示，不静默失效；`minAppVersion: 2.0.0` 配合安装校验 | T2 | 单测覆盖拒绝分支与提示文案 | **已完成** |
 | T6 | 插件生态迁移 | 内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件统一改为读 `FW_CONTEXT_FILE` / `FW_*` | T2、T5 | `bash -n` 全通过；本机插件在 v2 宿主下菜单正常 | **已完成** |
 | T7 | 测试、文档、编译与三 case 实证 | 断言测试补齐；`README` 4.3、5.2、5.4、5.5、6.3、`DESIGN` 2.3、2.5、2.6、3.3、6.1、6.5、6.8、`CHANGELOG` 同步；`build.sh Debug/Release` 与 `xcodebuild test`；真机 26 次 build 请求（含 4 次 Peekaboo 后台自动化右键）+ 5 次动作实证并回写 `DESIGN` 6.2 / 6.3 / 6.5 / 6.6 | T1~T6 | 全测试通过、两配置编译通过、实证结论入文档 | **已完成**（编译/测试/文档/三 case 结论、两项严格版 case 定案、右键动作期重采样、工具栏链路均已验收） |
-| T8 | 发版 v2.0.0 | `CHANGELOG` 归档 + 升级提示、`Configs/Base.xcconfig` 版本号同步、push / ff 合入 master / 打 tag | T7 + 用户确认 + 用户插件迁移与体验确认 | CI `success`、Release Latest、dmg 与 sha256 齐全 | 待开始（用户已明确：先针对性迁移部分旧插件、体验 OK 后再发版） |
+| T8 | RC 验收并发版 v2.0.0 | 先手动触发预发布做升级与 Finder 体验验收；通过后 `CHANGELOG` 归档 + push / ff 合入 master / 打正式 tag | T7 + 用户确认 + 用户插件迁移与体验确认 | RC 清单通过；正式 CI `success`、Release Latest、dmg 与 sha256 齐全 | 待开始（发布 RC 与正式版均须用户确认） |
 
 - **T1 成果（2026-12-16）**：新增 `Sources/FWContext.swift`（`Codable` 模型 + 从 IPC 请求构造 + O(1) 派生 + `cwd` 三级兜底）与 `Tests/FWContextTests.swift`（7 个断言：字段解析、`NSNull` target、无损多路径 round-trip、`cwd` 优先级与真实目录/文件判定、缺 id 拒绝、旧形状请求默认值）；`Shared/FWIPC.swift` 新增 `RequestKey` / `MenuKind` / `Phase` / `Entry` 常量；扩展 `menu(for:)` 原样传 `menuKind` / `target`（nil 写 `NSNull`）/ `phase` / `entry` / `appearance`；主 App `processBuildRequests` 构造 `FWContext` 并改用 `context.cwd`（不再是可能为空串的 `currentDir`），`project.yml` 测试 target 引入新模型。验收：`build.sh Debug` **BUILD SUCCEEDED**、`xcodebuild test` **49 个测试全通过**（原 42 + 新 7）。
 - **T1 遗留（交给 T2）**：`currentDir` 请求字段、位置参数 `[currentDir] + selected`、有损 `FW_SELECTED_PATHS` 仍存在，属 v1 过渡；T2 起移除并改用 `FW_CONTEXT_FILE` 注入。**T2 已全部清掉。**
@@ -478,11 +478,16 @@
 - 决策（2026-12-16 用户）：上下文契约破坏性变更，本次重构发布 **v2.0.0**。
 - 迁移清单：元信息 `schema` 升到 2 并让宿主按 schema 明确拒绝旧契约插件（给出可操作提示，不静默失效）；`minAppVersion: 2.0.0` 配合现有安装校验；内置 `Resources/TemplatePlugin`、市场仓库 `AndyM129/FinderWand-Plugins` 全部插件、本机插件目录内插件同步改造；`CHANGELOG.md` 写清 v1.6.0 → v2.0.0 的升级提示。
 - 发版链路无需改动：`v2.0.0` tag 触发 `.github/workflows/build-release.yml`，正式版版本号取 tag 名；`Configs/Base.xcconfig` 的 `MARKETING_VERSION` 同步到 2.0.0 以免手动触发的测试版不一致。
+- **RC 不占正式版本号**：从目标分支手动触发 `Build and Release`，生成 GitHub prerelease 与独立 tag `v2.0.0-beta-<commit>-<timestamp>`；App 的 `CFBundleShortVersionString` 为目标版本 `2.0.0`，但不会创建正式 tag `v2.0.0`、不会成为 Latest Release。预发布说明读取 `CHANGELOG.md` 的 `Unreleased` 段；正式发布仍在归档后单独推送 `v2.0.0`。
+- **RC 更新边界**：已发布的正式版 v1.6.0 只请求 GitHub `releases/latest`，无法发现 prerelease；不能为了验收把 RC 冒充 Latest。RC 阶段使用基于 v1.6.0 数据与安装状态的升级测试构建验证迁移，并单独确认 RC 能发现后续 RC 与同为 `2.0.0` 的正式版；正式 `v2.0.0` 发布后，再用原版 v1.6.0 完成真实应用内升级验收。
+- **RC 验收清单**：确认设置、插件目录、Finder 扩展和已有工具栏按钮不丢失；验证冷启动、登录启动和不同 App 路径启动始终单实例；逐个体验当前生效插件的右键菜单与工具栏英文显示；覆盖 `AppActions` 的 Force Quit 正常/未运行失败、Remove Quarantine、点击后目标消失或被替换；模拟下载失败、SHA-256 失败与替换失败并确认旧版本仍可启动；正式版发布后补做原版 v1.6.0 → v2.0.0 应用内升级。
 - **迭代节奏（2026-12-16 用户确认）**：待本轮自动化测试通过后，先**针对性迁移旧插件（并非全部）**——本机旧插件已整体重命名为 `~/.config/FinderWandPlugins-v1`，新目录 `~/.config/FinderWandPlugins` 目前只有 `TerminalHere`（已改为「右键菜单 + 工具栏」双入口）；用户按需逐个迁移并体验，体验 OK 后再发布 v2.0.0。市场仓库 `AndyM129/FinderWand-Plugins` 因插件市场尚未正式开启而暂停维护，T6 已推送的 `8c3d0d0` 保持现状、不再同步双入口改造。**T8 发版顺位在插件迁移与体验确认之后**，且仍须按 fsd2 规则由用户确认 push / ff 合入 master / 打 tag。
 
-## 3.5、待决策
+## 3.5、v2.0.0 后续待办（2026-12-17 登记）
 
-- 暂无（Finder 右键菜单方案、自动更新组件选型均已确定）。
+- `AppActions` 破坏性动作确认：研究宿主协议级 `confirm=` 或插件内确认，覆盖 Force Quit 的未保存数据风险与 Remove Quarantine 的安全属性变更；不在 v2 契约发布前仓促扩字段。
+- 工具栏修饰键分流：继续按 3.1 的两项实证门槛推进，普通点击执行主操作、Option 点击打开完整菜单。
+- 日志可配置：按 3.3 的既有登记，后续按真实需求开放 `logRetentionDays` / `logSegmentBytes`，当前 7 天 / 1 MiB 默认值保持不变。
 
 # 4、脚本说明
 

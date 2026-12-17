@@ -1,9 +1,37 @@
 import Foundation
+import Darwin
 
 /// 插件安装器（主 App 侧，非沙箱）
 /// 支持三种来源：插件市场按 id、指定 GitHub 仓库、本地目录导入。
 /// 统一产出「暂存目录中的插件文件夹」，再由调用方按「全新安装 / 备份后整体替换 / 覆盖安装」写入插件目录。
 enum PluginInstaller {
+
+    enum InstallResult: Equatable {
+        case success
+        case failure(String)
+    }
+
+    enum Source: Equatable {
+        case market
+        case github(owner: String, repo: String)
+        case local(URL)
+
+        var displayName: String {
+            switch self {
+            case .market:
+                return "插件市场（GitHub: \(marketOwner)/\(marketRepo)）"
+            case let .github(owner, repo):
+                return "GitHub: \(owner)/\(repo)"
+            case let .local(url):
+                return "本地目录：\(url.path)"
+            }
+        }
+
+        var installsDisabled: Bool {
+            if case .github = self { return true }
+            return false
+        }
+    }
 
     /// 插件市场仓库信息
     static let marketOwner = "AndyM129"
@@ -13,7 +41,7 @@ enum PluginInstaller {
     /// 拉取并校验的结果（尚未写入插件目录）
     enum FetchResult {
         /// 校验通过：插件已暂存到 stagedURL（其内为该插件文件夹内容），落地文件夹名为 id
-        case success(stagedURL: URL, id: String, alreadyInstalled: Bool)
+        case success(stagedURL: URL, id: String, alreadyInstalled: Bool, source: Source)
         /// 失败，附带面向用户的说明
         case failure(String)
     }
@@ -42,7 +70,7 @@ enum PluginInstaller {
             return .failure("插件市场中未找到插件「\(id)」")
         }
 
-        return validateStaged(staging.staged, id: id)
+        return validateStaged(staging.staged, id: id, source: .market)
     }
 
     /// 从指定 GitHub 仓库拉取整仓，落地文件夹名为仓库名
@@ -77,7 +105,7 @@ enum PluginInstaller {
             return .failure("拉取仓库内容失败")
         }
 
-        return validateStaged(staging.staged, id: id)
+        return validateStaged(staging.staged, id: id, source: .github(owner: owner, repo: repo))
     }
 
     /// 从本地目录导入，落地文件夹名为所选目录名
@@ -94,7 +122,7 @@ enum PluginInstaller {
             return .failure("导入目录失败")
         }
 
-        return validateStaged(staging.staged, id: id)
+        return validateStaged(staging.staged, id: id, source: .local(source))
     }
 
     // MARK: - 写入插件目录
@@ -116,26 +144,90 @@ enum PluginInstaller {
 
     /// 备份后整体替换：现有文件夹压缩为 <id>-bak<时间戳>.zip（放插件目录根），再整体替换
     @discardableResult
-    static func backupThenReplace(stagedURL: URL, id: String) -> Bool {
-        let dest = AppInfo.pluginDirectory.appendingPathComponent(id, isDirectory: true)
-        let backupZip = AppInfo.pluginDirectory.appendingPathComponent("\(id)-bak\(timestamp()).zip")
+    static func backupThenReplace(stagedURL: URL, id: String) -> InstallResult {
+        backupThenReplace(
+            stagedURL: stagedURL,
+            id: id,
+            pluginDirectory: AppInfo.pluginDirectory,
+            archive: { source, destination in
+                let status = runTool("/usr/bin/ditto",
+                                     ["-c", "-k", "--sequesterRsrc", "--keepParent",
+                                      source.path, destination.path])
+                guard status == 0 else {
+                    throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "ditto 退出码 \(status)"])
+                }
+            }
+        )
+    }
 
-        let zipStatus = runTool("/usr/bin/ditto",
-                                ["-c", "-k", "--sequesterRsrc", "--keepParent", dest.path, backupZip.path])
-        if zipStatus != 0 {
-            NSLog("备份插件失败，放弃安装")
+    /// 崩溃一致的替换：先完成旧插件备份，再把新插件复制到同卷候选目录，最后原子交换。
+    /// 原子交换前旧插件始终位于正式路径；交换后旧插件已有 zip 备份。
+    static func backupThenReplace(
+        stagedURL: URL,
+        id: String,
+        pluginDirectory: URL,
+        archive: (URL, URL) throws -> Void,
+        stageCandidate: ((URL, URL) throws -> Void)? = nil,
+        exchange: ((URL, URL) throws -> Void)? = nil
+    ) -> InstallResult {
+        let manager = FileManager.default
+        let destination = pluginDirectory.appendingPathComponent(id, isDirectory: true)
+        let transactionRoot = pluginDirectory
+            .appendingPathComponent(".finderwand-install-\(UUID().uuidString)", isDirectory: true)
+        let candidate = transactionRoot.appendingPathComponent(id, isDirectory: true)
+        let backupZip = pluginDirectory.appendingPathComponent("\(id)-bak\(timestamp()).zip")
+        let stage = stageCandidate ?? { try manager.copyItem(at: $0, to: $1) }
+        let commit = exchange ?? atomicExchange
+
+        do {
+            try archive(destination, backupZip)
+            let backupSize = try backupZip.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard backupSize > 0 else {
+                throw CocoaError(.fileWriteUnknown, userInfo: [
+                    NSLocalizedDescriptionKey: "归档工具未生成有效备份文件"
+                ])
+            }
+        } catch {
+            cleanup(backupZip)
             cleanup(stagedURL.deletingLastPathComponent())
-            return false
+            return .failure("备份失败：\(error.localizedDescription)；原插件未改变")
         }
 
         do {
-            try FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: stagedURL, to: dest)
-            cleanup(stagedURL.deletingLastPathComponent())
-            return true
+            try manager.createDirectory(at: transactionRoot, withIntermediateDirectories: false)
+            try stage(stagedURL, candidate)
         } catch {
-            NSLog("整体替换失败: \(error.localizedDescription)")
-            return false
+            cleanup(transactionRoot)
+            cleanup(backupZip)
+            cleanup(stagedURL.deletingLastPathComponent())
+            return .failure("准备新插件失败：\(error.localizedDescription)；原插件未改变")
+        }
+
+        do {
+            try commit(candidate, destination)
+        } catch {
+            cleanup(stagedURL.deletingLastPathComponent())
+            cleanup(transactionRoot)
+            cleanup(backupZip)
+            return .failure("提交新插件失败：\(error.localizedDescription)；原插件未改变")
+        }
+
+        // 此时 destination 是新插件，candidate 是旧插件；即使清理被中断，正式路径与 zip 备份都安全。
+        cleanup(transactionRoot)
+        cleanup(stagedURL.deletingLastPathComponent())
+        return .success
+    }
+
+    private static func atomicExchange(_ first: URL, _ second: URL) throws {
+        let result = first.path.withCString { firstPath in
+            second.path.withCString { secondPath in
+                renameatx_np(AT_FDCWD, firstPath, AT_FDCWD, secondPath, UInt32(RENAME_SWAP))
+            }
+        }
+        guard result == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [
+                NSLocalizedDescriptionKey: String(cString: strerror(errno))
+            ])
         }
     }
 
@@ -165,7 +257,7 @@ enum PluginInstaller {
     // MARK: - 内部辅助
 
     /// 校验暂存目录：非空、含 main.sh、满足 minAppVersion；并判断是否已安装
-    private static func validateStaged(_ stagedURL: URL, id: String) -> FetchResult {
+    private static func validateStaged(_ stagedURL: URL, id: String, source: Source) -> FetchResult {
         let entry = stagedURL.appendingPathComponent("main.sh")
         guard FileManager.default.fileExists(atPath: entry.path) else {
             cleanup(stagedURL.deletingLastPathComponent())
@@ -183,9 +275,23 @@ enum PluginInstaller {
             return .failure("该插件需要 FinderWand v\(required) 及以上")
         }
 
+        if let policyError = applySourcePolicy(source, toEntry: entry) {
+            cleanup(stagedURL.deletingLastPathComponent())
+            return .failure(policyError)
+        }
+
         let dest = AppInfo.pluginDirectory.appendingPathComponent(id, isDirectory: true)
         let exists = FileManager.default.fileExists(atPath: dest.path)
-        return .success(stagedURL: stagedURL, id: id, alreadyInstalled: exists)
+        return .success(stagedURL: stagedURL, id: id, alreadyInstalled: exists, source: source)
+    }
+
+    /// 任意 GitHub 仓库不是受信任市场来源，落盘前强制设为停用，供用户审阅后显式启用。
+    static func applySourcePolicy(_ source: Source, toEntry entry: URL) -> String? {
+        guard source.installsDisabled else { return nil }
+        guard PluginMetadataStore.setEnabled(false, forEntry: entry) else {
+            return "无法将第三方 GitHub 插件设为默认停用，已取消安装"
+        }
+        return nil
     }
 
     /// 创建临时暂存目录，返回 (根目录, 暂存的 <id> 目录)

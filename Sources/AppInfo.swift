@@ -16,6 +16,11 @@ enum AppInfo {
         URL(string: "https://api.github.com/repos/\(repositoryOwner)/\(repositoryName)/releases/latest")!
     }
 
+    /// 测试版用于发现后续 RC，以及同营销版本号的正式版。
+    static var releasesAPI: URL {
+        URL(string: "https://api.github.com/repos/\(repositoryOwner)/\(repositoryName)/releases?per_page=20")!
+    }
+
     /// 插件目录：由 `settings.json` 的 `pluginsDirectory` 决定，缺省为 `~/.config/FinderWandPlugins`
     static var pluginDirectory: URL {
         AppSettings.shared.pluginsDirectory
@@ -82,6 +87,7 @@ enum AppInfo {
     /// - 测试版：`v0.1.0-beta-<短哈希>-<时间戳>`（与打包脚本产出的 tag 一致）
     /// - 本地开发：无对应 Release，返回 nil
     static var releaseTag: String? {
+        if let injected = infoValue("FWReleaseTag"), !injected.isEmpty { return injected }
         switch channel {
         case "stable":
             return "v\(shortVersion)"

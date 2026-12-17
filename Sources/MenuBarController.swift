@@ -233,22 +233,9 @@ final class MenuBarController: NSObject {
         NSWorkspace.shared.open(directory)
     }
 
-    /// 新建插件：优先从插件市场拉取最新 TemplatePlugin，失败则回退到内置模板
+    /// 新建插件：始终使用随当前 App 发布的内置模板，保证示例与宿主契约一致。
     @objc private func newPluginFromTemplate() {
-        UserNotifier.notify(title: "FinderWand", body: "正在获取最新模板…")
-
-        DispatchQueue.global().async {
-            let result = PluginInstaller.fetchFromMarket(id: "TemplatePlugin")
-            DispatchQueue.main.async {
-                switch result {
-                case let .success(stagedURL, _, _):
-                    self.placeNewPlugin(source: stagedURL, isTemp: true)
-
-                case .failure:
-                    self.newPluginFromBundledTemplate()
-                }
-            }
-        }
+        newPluginFromBundledTemplate()
     }
 
     /// 使用 App 内置模板新建插件（市场拉取失败时的回退）
@@ -373,13 +360,39 @@ final class MenuBarController: NSObject {
         case .failure(let message):
             UserNotifier.notify(title: "FinderWand", body: "⚠️ \(message)")
 
-        case let .success(stagedURL, id, alreadyInstalled):
+        case let .success(stagedURL, id, alreadyInstalled, source):
+            guard confirmPluginTrust(id: id, source: source) else {
+                PluginInstaller.cleanup(stagedURL.deletingLastPathComponent())
+                return
+            }
+
             if alreadyInstalled {
                 promptConflict(stagedURL: stagedURL, id: id)
             } else {
-                applyInstall(id: id) { PluginInstaller.installFresh(stagedURL: stagedURL, id: id) }
+                applyInstall(id: id) {
+                    PluginInstaller.installFresh(stagedURL: stagedURL, id: id)
+                        ? .success
+                        : .failure("无法把插件写入插件目录")
+                }
             }
         }
+    }
+
+    /// 插件脚本由宿主直接执行，安装前明确展示来源与能力边界。
+    private func confirmPluginTrust(id: String, source: PluginInstaller.Source) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "安装插件「\(id)」？"
+        alert.informativeText = """
+        来源：\(source.displayName)
+
+        FinderWand 插件可以执行本机命令并访问当前用户有权访问的文件。契约校验只说明格式兼容，不代表插件安全。请仅安装你信任的来源。\(source.installsDisabled ? "\n\n该 GitHub 插件将以停用状态安装，请查看内容后再到「已安装插件」中启用。" : "")
+        """
+        alert.addButton(withTitle: "安装")
+        alert.addButton(withTitle: "取消")
+
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     /// 插件已存在时的三选一处理
@@ -398,7 +411,11 @@ final class MenuBarController: NSObject {
             applyInstall(id: id) { PluginInstaller.backupThenReplace(stagedURL: stagedURL, id: id) }
 
         case .alertSecondButtonReturn:
-            applyInstall(id: id) { PluginInstaller.overlayInstall(stagedURL: stagedURL, id: id) }
+            applyInstall(id: id) {
+                PluginInstaller.overlayInstall(stagedURL: stagedURL, id: id)
+                    ? .success
+                    : .failure("覆盖写入插件文件失败")
+            }
 
         default:
             PluginInstaller.cleanup(stagedURL.deletingLastPathComponent())
@@ -406,17 +423,18 @@ final class MenuBarController: NSObject {
     }
 
     /// 在后台执行写盘操作，回主线程通知并刷新菜单
-    private func applyInstall(id: String, _ operation: @escaping () -> Bool) {
+    private func applyInstall(id: String, _ operation: @escaping () -> PluginInstaller.InstallResult) {
         DispatchQueue.global().async {
-            let succeeded = operation()
+            let result = operation()
             DispatchQueue.main.async {
-                if succeeded {
+                switch result {
+                case .success:
                     UserNotifier.notify(title: "FinderWand", body: "✅ 已安装插件「\(id)」")
                     if let menu = self.statusItem.menu { self.populateMenu(menu) }
                     // 更新安装可能改了标题、图标或 entries，同步已生成的工具栏按钮
                     ToolbarButtonManager.shared.syncInBackground()
-                } else {
-                    UserNotifier.notify(title: "FinderWand", body: "⚠️ 安装插件「\(id)」失败")
+                case .failure(let message):
+                    UserNotifier.notify(title: "FinderWand", body: "⚠️ 安装插件「\(id)」失败：\(message)")
                 }
             }
         }

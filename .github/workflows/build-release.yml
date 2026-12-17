@@ -73,7 +73,11 @@ jobs:
       # 更新说明取自 CHANGELOG.md 对应版本一节，App 内「软件更新」窗口会显示它
       - name: Release notes
         run: |
-          ./scripts/release-notes.sh "${{ steps.meta.outputs.version }}" > .build/release-notes.md
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            ./scripts/release-notes.sh unreleased > .build/release-notes.md
+          else
+            ./scripts/release-notes.sh "${{ steps.meta.outputs.version }}" > .build/release-notes.md
+          fi
           echo "---- release notes ----"; cat .build/release-notes.md
 
       - name: Release
