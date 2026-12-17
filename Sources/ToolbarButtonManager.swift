@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// 本机生成的文件不带隔离属性，不会触发「已阻止打开」。
 ///
 /// 图标按模板图片处理：只取图片形状，按当前明暗模式着色；系统切换明暗模式时重绘所有按钮图标。
-/// 图标另设为 Finder 自定义图标，避免 macOS 26 给不合规的 App 图标自动补上灰色圆角底板。
+/// 保留标准 App 图标语义，由 macOS 负责 Finder 工具栏中的圆角背景与交互效果。
 final class ToolbarButtonManager {
 
     static let shared = ToolbarButtonManager()
@@ -33,7 +33,7 @@ final class ToolbarButtonManager {
     private static let defaultSymbol = "wand.and.stars"
 
     /// 图标方案标识（含图形占比与 SF Symbol 字重）：变更后会触发已生成按钮原地重新生成
-    private static let iconStyle = "custom-icon-4"
+    private static let iconStyle = "native-app-icon-1"
 
     /// 串行处理生成、重绘，避免并发改写同一个 App
     private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.toolbar")
@@ -170,6 +170,15 @@ final class ToolbarButtonManager {
             return .failure(message)
         }
 
+        // replaceItemAt 会把目标 App 的 Finder 自定义图标元数据带到新 App。
+        // 先用系统 API 清除旧图标，避免从早期版本升级后残留 Icon\r、FinderInfo 与 resource fork。
+        if existing != nil {
+            let cleared = DispatchQueue.main.sync {
+                NSWorkspace.shared.setIcon(nil, forFile: destination.path, options: [])
+            }
+            guard cleared else { return .failure("清除旧按钮自定义图标失败") }
+        }
+
         do {
             if fileManager.fileExists(atPath: destination.path) {
                 // 原地替换：路径不变，已拖到工具栏的按钮继续有效
@@ -230,15 +239,6 @@ final class ToolbarButtonManager {
         guard process.terminationStatus == 0 else {
             let message = String(decoding: errorPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             return "签名按钮失败：\(message.trimmingCharacters(in: .whitespacesAndNewlines))"
-        }
-
-        // macOS 26 会给不符合圆角方形规范的 App 图标自动补一层灰色底板；
-        // 设置 Finder 自定义图标后系统不再补底板，工具栏里只显示图形本身。
-        // 自定义图标会写入 resource fork，必须在 codesign 之后设置，否则签名被判含残留而失败。
-        if let tinted = Self.tintedImage(glyph: glyph, isDark: isDark) {
-            _ = DispatchQueue.main.sync {
-                NSWorkspace.shared.setIcon(tinted, forFile: app.path, options: [])
-            }
         }
 
         return nil
@@ -322,12 +322,6 @@ final class ToolbarButtonManager {
     /// 明暗模式下与 Finder 工具栏系统按钮相近的灰度
     private static func iconColor(isDark: Bool) -> NSColor {
         isDark ? NSColor(white: 0.88, alpha: 1) : NSColor(white: 0.25, alpha: 1)
-    }
-
-    /// 与 icns 内容一致的着色图形，用于设置 Finder 自定义图标
-    private static func tintedImage(glyph: NSImage, isDark: Bool, pixels: Int = 512) -> NSImage? {
-        guard let cg = renderTemplate(glyph: glyph, color: iconColor(isDark: isDark), pixels: pixels) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: pixels, height: pixels))
     }
 
     /// 把图形按模板图片着色（只用其不透明度），居中绘制，写成多尺寸 icns
