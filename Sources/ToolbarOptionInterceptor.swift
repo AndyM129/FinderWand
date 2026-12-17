@@ -11,12 +11,13 @@ final class ToolbarOptionInterceptor {
     func start() {
         guard tap == nil else { return }
         guard AXIsProcessTrusted() else {
-            log("option interceptor accessibility=false bundle=\(Bundle.main.bundlePath) id=\(Bundle.main.bundleIdentifier ?? "unknown")")
+            log("option interceptor accessibility permission missing")
+            notifyPermissionRequired()
             return
         }
         guard CGPreflightListenEventAccess() else {
-            log("option interceptor inputMonitoring=false")
-            CGRequestListenEventAccess()
+            log("option interceptor input monitoring permission missing")
+            notifyPermissionRequired()
             return
         }
         let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
@@ -81,4 +82,9 @@ final class ToolbarOptionInterceptor {
     private func attribute(_ name: String, of element: AXUIElement) -> AnyObject? { var value: CFTypeRef?; guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }; return value }
     private func parent(of element: AXUIElement) -> AXUIElement? { var value: CFTypeRef?; guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &value) == .success else { return nil }; return value as! AXUIElement }
     private func log(_ message: String) { PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build, summary: message, status: 0, level: FWRunLogLevel.info, phase: FWIPC.Phase.build)) }
+
+    private func notifyPermissionRequired() {
+        UserNotifier.notify(title: "FinderWand 需要系统权限",
+                            body: "请在“系统设置 → 隐私与安全性 → 辅助功能”和“输入监控”中允许 FinderWand-Dev，然后重新启动 App")
+    }
 }

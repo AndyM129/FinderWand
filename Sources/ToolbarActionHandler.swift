@@ -58,14 +58,12 @@ final class ToolbarActionHandler: NSObject {
         guard let pluginID = notification.object as? String, !pluginID.isEmpty else { return }
 
         let forceMenu = (notification.userInfo?[Self.optionKeyUserInfoKey] as? NSNumber)?.boolValue ?? false
-        debugLog("toolbar notification plugin=\(pluginID) optionKey=\(forceMenu) appActive=\(NSApp.isActive)")
         handleClick(pluginID: pluginID, forceMenu: forceMenu)
     }
 
     // MARK: - 点击处理
 
     private func handleClick(pluginID: String, forceMenu: Bool) {
-        debugLog("toolbar handleClick plugin=\(pluginID) forceMenu=\(forceMenu) appActive=\(NSApp.isActive)")
         guard let plugin = PluginService.shared.installedPlugins().first(where: { $0.id == pluginID }) else {
             UserNotifier.notify(title: "FinderWand", body: "⚠️ 未找到插件「\(pluginID)」，可在菜单栏「Finder 工具栏」中移除该按钮")
             return
@@ -103,7 +101,6 @@ final class ToolbarActionHandler: NSObject {
         let service = PluginService.shared
         let builtAt = Date()
         let context = readFinderContext()
-        debugLog("toolbar context plugin=\(plugin.id) currentDir=\(context.currentDir) selected=\(context.selected.count) error=\(context.error ?? "none")")
         if let error = context.error {
             service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
                                                 summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败",
@@ -168,7 +165,6 @@ final class ToolbarActionHandler: NSObject {
         }
 
         let nodes = PluginOutputParser.parse(result.output)
-        debugLog("toolbar parsed plugin=\(plugin.id) nodes=\(nodes.count) forceMenu=\(forceMenu)")
         service.prepare(nodes,
                         pluginFolder: plugin.entryURL.deletingLastPathComponent(),
                         pluginName: name,
@@ -254,7 +250,6 @@ final class ToolbarActionHandler: NSObject {
         // 菜单栏 App 没有窗口，直接 popUp(in: nil) 时菜单会被立即关闭（实测 1s 内返回 false）。
         // 做法：在鼠标处放一个透明的小窗口，激活本 App 并让它成为 key 窗口，再以它为宿主弹出菜单。
         let location = NSEvent.mouseLocation
-        debugLog("toolbar popup prepare nodes=\(nodes.count) mouse=\(location.x),\(location.y) appActive=\(NSApp.isActive)")
         let anchor = NSPanel(contentRect: NSRect(x: location.x, y: location.y, width: 1, height: 1),
                              styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered,
@@ -267,14 +262,10 @@ final class ToolbarActionHandler: NSObject {
 
         // 先等启动器退出：启动器退出时系统可能把焦点交还 Finder，菜单会随之关闭
         whenLaunchersExited {
-            self.debugLog("toolbar popup launchersExited appActive=\(NSApp.isActive)")
             anchor.orderFrontRegardless()
-            self.debugLog("toolbar popup anchorShown appActive=\(NSApp.isActive) key=\(anchor.isKeyWindow) main=\(anchor.isMainWindow)")
 
             // 保持 Finder 为前台应用，避免 Option 点击触发 Finder 标签关闭。
-            self.debugLog("toolbar popup beforePopUp appActive=\(NSApp.isActive) key=\(anchor.isKeyWindow) main=\(anchor.isMainWindow)")
             let chosen = menu.popUp(positioning: nil, at: .zero, in: anchor.contentView)
-            self.debugLog("toolbar popup afterPopUp chosen=\(chosen) appActive=\(NSApp.isActive) key=\(anchor.isKeyWindow)")
             anchor.orderOut(nil)
         }
     }
@@ -288,35 +279,12 @@ final class ToolbarActionHandler: NSObject {
                 $0.bundleIdentifier?.hasPrefix(prefix) == true
             }
             if !running || Date() > deadline {
-                self.debugLog("toolbar launchers check running=\(running) expired=\(Date() > deadline)")
                 body()
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: check)
             }
         }
         check()
-    }
-
-    /// 本 App 激活完成（或最多等 1s）后在主线程执行
-    private func whenActive(_ body: @escaping () -> Void) {
-        let deadline = Date().addingTimeInterval(1)
-        func check() {
-            if NSApp.isActive || Date() > deadline {
-                self.debugLog("toolbar active check active=\(NSApp.isActive) expired=\(Date() > deadline)")
-                body()
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: check)
-            }
-        }
-        check()
-    }
-
-    private func debugLog(_ message: String) {
-        PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build,
-                                                        summary: "debug \(message)",
-                                                        status: 0,
-                                                        level: FWRunLogLevel.info,
-                                                        phase: FWIPC.Phase.build))
     }
 
     private func append(_ nodes: [MenuNode], to menu: NSMenu) {
