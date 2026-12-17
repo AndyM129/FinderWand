@@ -50,6 +50,7 @@ final class PluginOutputParserTests: XCTestCase {
         XCTAssertEqual(command.args, ["--flag", "a b"])
         XCTAssertEqual(command.terminal, .followSetting)
         XCTAssertTrue(command.notifyOnFailure)
+        XCTAssertFalse(command.finderRename)
     }
 
     func testShellAliasAndPositionalParamsStopAtGap() {
@@ -128,6 +129,16 @@ final class PluginOutputParserTests: XCTestCase {
         XCTAssertTrue(nodes[0].enabled)
         XCTAssertFalse(nodes[1].enabled)
         XCTAssertEqual(nodes[1].image, "icon.png")
+    }
+
+    func testFinderRenameCapability() {
+        let nodes = PluginOutputParser.parse("新建 | bash=/bin/true finderRename=true")
+
+        guard case let .bash(command)? = nodes.first?.action else {
+            return XCTFail("应解析为 bash 动作")
+        }
+
+        XCTAssertTrue(command.finderRename)
     }
 
     func testTitleWithoutParams() {

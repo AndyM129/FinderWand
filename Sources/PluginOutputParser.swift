@@ -46,6 +46,8 @@ struct BashCommand {
     let terminal: TerminalChoice?
     /// 后台执行失败（退出码非 0）时是否发系统通知；`notify=false` 关闭
     let notifyOnFailure: Bool
+    /// 命令成功后，是否把 NUL 结尾的标准输出作为文件路径交给 Finder 选中并进入重命名
+    let finderRename: Bool
     /// 在终端运行时与 Finder 窗口分屏的方向；nil 表示不分屏，后台执行时忽略
     var split: SplitDirection? = nil
 }
@@ -101,6 +103,8 @@ final class MenuNode {
 ///         `terminal=iterm` / `terminal=terminal` 固定用 iTerm / 系统「终端」。默认后台静默执行。
 ///         只写 `terminal=`、不写 `bash=` 时，只打开终端并 cd 到当前目录。
 ///       - `notify=false` 表示后台执行失败时不发系统通知（默认退出码非 0 时通知）。
+///       - `finderRename=true` 表示后台命令成功后，标准输出必须是一个 NUL 结尾的绝对路径；
+///         宿主会在 Finder 中选中该文件并发送 Return 进入系统原生重命名模式。
 ///       - `split=true|vertical|horizontal` 配合 `terminal=`：在新终端窗口运行，并与 Finder 窗口按方向等分屏幕
 ///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）。
 ///       - `href=<url>` 表示点击打开链接。
@@ -169,6 +173,7 @@ enum PluginOutputParser {
                                             args: collectPositionalParams(params),
                                             terminal: TerminalChoice(parameter: params["terminal"]),
                                             notifyOnFailure: params["notify"] != "false",
+                                            finderRename: params["finderRename"] == "true",
                                             split: SplitDirection(parameter: params["split"])))
         } else if let terminal = TerminalChoice(parameter: params["terminal"]) {
             // 只有 terminal=、没有 bash=：打开终端并 cd 到当前目录，不执行命令
@@ -176,6 +181,7 @@ enum PluginOutputParser {
                                             args: [],
                                             terminal: terminal,
                                             notifyOnFailure: params["notify"] != "false",
+                                            finderRename: false,
                                             split: SplitDirection(parameter: params["split"])))
         }
 

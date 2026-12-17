@@ -135,6 +135,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 - 标题与参数用 ` | ` 分隔，参数为 `key=value`（value 可用双引号包裹）：
   - `bash=<可执行>` 配合 `param0..paramN=<参数>`：点击后台执行命令。退出码非 0 时发系统通知（点击打开当日日志首段）。
   - `notify=false`：后台执行失败时不发系统通知。
+  - `finderRename=true`：后台命令成功后，把标准输出中唯一一个 NUL 结尾的绝对路径交给宿主；宿主在 Finder 中选中该文件并发送 Return 进入原生重命名模式。该受限能力需要 FinderWand 的辅助功能权限，不允许插件注入任意按键。
   - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。终端里只显示命令的输出，不显示 `cd`、`FW_*` 环境变量与命令行本身。
   - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」；取值对应终端驱动的 id，新增终端时可直接写新 id。
   - 只写 `terminal=`、不写 `bash=`：只打开终端并 cd 到当前目录。

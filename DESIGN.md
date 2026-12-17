@@ -39,7 +39,8 @@
 ## 2.5、插件协议（xbar 精简子集）
 
 - 每行一个菜单项；前导 `--` 对表示层级；纯 `-`（>=3）为分隔线；`标题 | key=value`。
-- 支持参数：`bash=` / `paramN=`、`terminal=true|<终端 id>`、`split=true|vertical|horizontal`、`notify=false`、`href=`、`disabled=true`、`sfimage=`、`image=`。
+- 支持参数：`bash=` / `paramN=`、`terminal=true|<终端 id>`、`split=true|vertical|horizontal`、`notify=false`、`finderRename=true`、`href=`、`disabled=true`、`sfimage=`、`image=`。
+- `finderRename=true` 是宿主提供的受限 Finder 能力：后台命令成功后，其输出必须且只能是一个 NUL 结尾的绝对路径；宿主验证文件存在，再用 Finder 选中文件并向 Finder 进程定向发送 Return。该能力需要 FinderWand 的辅助功能权限，不向插件开放任意按键注入，也不依赖插件子进程的辅助功能授权。
 - `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录；`split=` 配合 `terminal=` 使用，见第 5 节。
 - 脚本运行环境（契约 v2）：结构化上下文由 `FW_CONTEXT_FILE` 指向的 JSON 承载，宿主不注入位置参数、工作目录为 `context.cwd`；高频标量另给 19 个 `FW_*` 便利视图，多选一律读 JSON 的 `selected` 数组。元信息 `schema` 必须为 2，旧契约插件被明确拒绝。完整约定见 6.3 / 6.7。（取代 v1 的 `$1` 当前目录、`$2..` 选中项与 `FW_CURRENT_DIR` / `FW_SELECTED_PATHS`。）
 - `image=`：插件文件夹内的相对路径（拒绝 `..` 与绝对路径），或 base64 图片数据（兼容 xbar）。扩展在沙箱里读不到插件目录，由主 App 缩放为 16pt（2x 像素）PNG、base64 传给扩展，按「文件夹 + 取值 + mtime」缓存；原样显示不着色，与 `sfimage=` 同时给出时用 `image=`。

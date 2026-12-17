@@ -16,6 +16,7 @@
 - 动作期上下文重采样：点击菜单项时扩展在该菜单的 action 中重新采集 `targetedURL()` / `selectedItemURLs()`，宿主构造 `phase=action` 的新上下文与新上下文文件，并记 `contextAgeMs`；采集失败才退回构建期快照并记 `contextFallback=snapshot`。
 - 结构化 JSONL 运行日志：`logs/run-YYYY-MM-DD.001.jsonl`，每行一个完整 JSON 对象；单文件 1 MiB 分段、单条输出 16 KiB 截断（头尾保留 + 省略标记）、按本地日历日保留 7 天、段数异常写一条 `event=logCap` 并发一次通知且不丢日志。可用 `jq -c` 逐行解析，失败提示与通知点击打开当日首段。
 - `schema: 2` 契约校验：未声明或声明为 1 的 v1 插件被明确拒绝并给出可操作升级提示，覆盖右键菜单提示项、工具栏点击通知、安装器校验、菜单栏插件详情与工具栏按钮列表；高于当前支持的 schema 提示升级宿主。
+- 受限的 `finderRename=true` 动作能力：后台命令成功后返回一个 NUL 结尾的绝对路径，宿主验证并在 Finder 中选中文件、发送 Return 进入原生重命名模式；按键只定向发送给 Finder，不向插件开放任意输入注入。
 
 ## 1.2、变更
 

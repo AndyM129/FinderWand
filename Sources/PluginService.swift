@@ -528,9 +528,38 @@ final class PluginService {
                                  args: command.args,
                                  context: scriptContext,
                                  timeout: nil)
-                appendActionLog(invocation, summary: summary, status: result.status, output: result.output,
-                                level: result.status == 0 ? FWRunLogLevel.info : FWRunLogLevel.warn,
-                                action: "bash=\(command.path)")
+                if result.status == 0, command.finderRename {
+                    do {
+                        try FinderRenameService.begin(output: result.output) { [weak self] error in
+                            guard let self else { return }
+                            if let error {
+                                self.appendActionLog(invocation, summary: "Finder 重命名失败 \(summary)",
+                                                     status: -1, output: error.localizedDescription,
+                                                     event: FWRunLogEvent.failure, level: FWRunLogLevel.error,
+                                                     action: "finderRename")
+                                if command.notifyOnFailure {
+                                    self.notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                                }
+                            } else {
+                                self.appendActionLog(invocation, summary: "Finder 重命名 \(summary)",
+                                                     status: 0, output: "已选中并进入重命名模式",
+                                                     action: "finderRename")
+                            }
+                        }
+                    } catch {
+                        appendActionLog(invocation, summary: "Finder 重命名失败 \(summary)",
+                                        status: -1, output: error.localizedDescription,
+                                        event: FWRunLogEvent.failure, level: FWRunLogLevel.error,
+                                        action: "finderRename")
+                        if command.notifyOnFailure {
+                            notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                        }
+                    }
+                } else {
+                    appendActionLog(invocation, summary: summary, status: result.status, output: result.output,
+                                    level: result.status == 0 ? FWRunLogLevel.info : FWRunLogLevel.warn,
+                                    action: "bash=\(command.path)")
+                }
 
                 if result.status != 0, command.notifyOnFailure {
                     notifyActionFailure(stored, status: result.status, output: result.output)
