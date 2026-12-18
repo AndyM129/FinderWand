@@ -2,11 +2,29 @@ import ApplicationServices
 import AppKit
 
 final class ToolbarOptionInterceptor {
+    enum MissingPermission {
+        case accessibility
+        case inputMonitoring
+
+        var title: String {
+            switch self {
+            case .accessibility: return "辅助功能"
+            case .inputMonitoring: return "输入监控"
+            }
+        }
+
+        var settingsURL: URL {
+            switch self {
+            case .accessibility: return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+            case .inputMonitoring: return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
+            }
+        }
+    }
+
     static let shared = ToolbarOptionInterceptor()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var suppressMouseUp = false
-    private var permissionNoticeRegistered = false
     private init() {}
 
     func start() {
@@ -18,19 +36,19 @@ final class ToolbarOptionInterceptor {
         guard tap == nil else { return true }
         guard AXIsProcessTrusted() else {
             log("option interceptor accessibility permission missing")
-            if notify { notifyPermissionRequired() }
+            if notify { showPermissionAlert(.accessibility) }
             return false
         }
         guard CGPreflightListenEventAccess() else {
             log("option interceptor input monitoring permission missing")
-            if notify { notifyPermissionRequired() }
+            if notify { showPermissionAlert(.inputMonitoring) }
             return false
         }
         let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue)
         let pointer = Unmanaged.passUnretained(self).toOpaque()
         guard let eventTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: CGEventMask(mask), callback: Self.callback, userInfo: pointer) else {
             log("option interceptor eventTap=create_failed")
-            if notify { notifyPermissionRequired() }
+            if notify { showPermissionAlert(.inputMonitoring) }
             return false
         }
         tap = eventTap
@@ -91,16 +109,16 @@ final class ToolbarOptionInterceptor {
     private func parent(of element: AXUIElement) -> AXUIElement? { var value: CFTypeRef?; guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &value) == .success else { return nil }; return value as! AXUIElement }
     private func log(_ message: String) { PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build, summary: message, status: 0, level: FWRunLogLevel.info, phase: FWIPC.Phase.build)) }
 
-    private func notifyPermissionRequired() {
-        if !permissionNoticeRegistered {
-            permissionNoticeRegistered = true
-            UserNotifier.shared.register(action: "open-toolbar-permissions") {
-                let accessibility = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-                NSWorkspace.shared.open(accessibility)
-            }
+    private func showPermissionAlert(_ permission: MissingPermission) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "FinderWand 无法处理 Option 工具栏点击"
+        alert.informativeText = "当前未开启“\(permission.title)”权限。为避免 Finder 继续处理 Option 点击并关闭标签页，插件执行已取消。请开启权限后重新点击工具栏按钮。"
+        alert.addButton(withTitle: "打开“\(permission.title)”设置")
+        alert.addButton(withTitle: "稍后处理")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(permission.settingsURL)
         }
-        UserNotifier.notify(title: "FinderWand 需要系统权限",
-                            body: "请开启“辅助功能”和“输入监控”权限。点击此通知打开设置，开启后再试一次 Option 点击",
-                            action: "open-toolbar-permissions")
     }
 }
