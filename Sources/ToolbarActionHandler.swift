@@ -259,8 +259,24 @@ final class ToolbarActionHandler: NSObject {
                 item.representedObject = node
             }
 
+            // 在菜单项的动作、子菜单和图标配置完成后再设置 attributedTitle，避免后续 AppKit 配置覆盖字体样式。
+            applyFontStyle(node.fontStyle, to: item, enabled: node.enabled)
+
             menu.addItem(item)
         }
+    }
+
+    /// 应用插件声明的工具栏菜单文字样式。禁用提示项使用次要标签色，保持 macOS 菜单的提示语义。
+    private func applyFontStyle(_ style: String?, to item: NSMenuItem, enabled: Bool) {
+        guard style == "bold" else { return }
+
+        let color: NSColor = enabled ? .labelColor : .secondaryLabelColor
+        let title = NSMutableAttributedString(string: item.title)
+        title.addAttributes([
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .bold),
+            .foregroundColor: color
+        ], range: NSRange(location: 0, length: title.length))
+        item.attributedTitle = title
     }
 
     /// 菜单项图标：`image=` 原样显示，`sfimage=` 按模板图随明暗模式着色

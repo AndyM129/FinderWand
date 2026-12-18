@@ -24,10 +24,11 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 MARKETING_VERSION = 1.0.0
 CURRENT_PROJECT_VERSION = 1
 
-// 无付费开发者账号：本地 ad-hoc 签名，不强制签名
+// 使用个人 Apple Development 证书签名，避免每次重编译 cdhash 变化导致 TCC 权限反复失效
 CODE_SIGN_STYLE = Manual
-CODE_SIGN_IDENTITY = -
-CODE_SIGNING_REQUIRED = NO
+CODE_SIGN_IDENTITY = Apple Development: andy_m129@163.com (VRLXD5P3P7)
+DEVELOPMENT_TEAM = 9X349G8KD4
+CODE_SIGNING_REQUIRED = YES
 
 // 分发方式为直接提供 .dmg，不启用沙盒（避免文件夹权限弹窗）
 ENABLE_APP_SANDBOX = NO
