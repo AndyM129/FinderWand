@@ -40,14 +40,15 @@ echo "==> commit         = $GIT_SHA"
 xcodegen generate
 
 # 组装 xcodebuild 版本与签名覆盖参数
-# 注意：使用 ad-hoc 签名（CODE_SIGN_IDENTITY=-），不加 CODE_SIGNING_ALLOWED=NO，
+# 使用固定 Apple Development 证书签名，保留主程序及扩展的签名身份。
 # 让 Xcode 在构建期就为 App 与内嵌扩展签名并带上各自的 entitlements（扩展需 app-sandbox 才能被加载）。
 BUILD_SETTINGS=(
   ARCHS="arm64 x86_64"
   ONLY_ACTIVE_ARCH=NO
-  CODE_SIGN_IDENTITY="-"
+  CODE_SIGN_IDENTITY="Apple Development: andy_m129@163.com (VRLXD5P3P7)"
   CODE_SIGN_STYLE=Manual
-  CODE_SIGNING_REQUIRED=NO
+  DEVELOPMENT_TEAM=9X349G8KD4
+  CODE_SIGNING_REQUIRED=YES
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 )
 if [[ -n "$MARKETING_VERSION" ]]; then
@@ -89,13 +90,9 @@ plutil -replace FWReleaseTag -string "$LABEL" "$PLIST"
 #   2. 再签外层 App。
 APPEX="$APP/Contents/PlugIns/FinderWandSync.appex"
 EXT_ENTITLEMENTS="$ROOT/FinderSyncExtension/FinderWandSync.entitlements"
-if [[ -f "$EXT_ENTITLEMENTS" ]]; then
-  codesign --force --sign - --timestamp=none --entitlements "$EXT_ENTITLEMENTS" "$APPEX"
-else
-  echo "警告: 未找到扩展 entitlements（$EXT_ENTITLEMENTS），扩展可能无法加载"
-  codesign --force --sign - --timestamp=none "$APPEX"
-fi
-codesign --force --sign - --timestamp=none "$APP"
+codesign --force --sign "Apple Development: andy_m129@163.com (VRLXD5P3P7)" --timestamp=none --entitlements "$EXT_ENTITLEMENTS" "$APPEX"
+codesign --force --sign "Apple Development: andy_m129@163.com (VRLXD5P3P7)" --timestamp=none "$APP"
+codesign --verify --deep --strict "$APP"
 
 # 组装 dmg 内容：App + 指向 /Applications 的软链 + 「已阻止打开」的修复说明
 STAGING="$DIST/staging"
