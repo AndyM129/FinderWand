@@ -34,7 +34,7 @@ targets:
       # 工具栏按钮启动器模板：拷入 Contents/Resources，生成按钮时由宿主复制并改写
       - target: FinderWandToolbarLauncher
         embed: true
-        codeSign: false
+        codeSign: true
         copy:
           destination: resources
 
@@ -60,8 +60,9 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_APP_SANDBOX: NO
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "-"
-        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: "Apple Development: andy_m129@163.com (VRLXD5P3P7)"
+        DEVELOPMENT_TEAM: 9X349G8KD4
+        CODE_SIGNING_REQUIRED: YES
 
   # Finder Sync 扩展（沙箱 appex）
   FinderWandSync:
@@ -93,10 +94,11 @@ targets:
         # CI 打包时由 xcodebuild 以 tag 版本统一覆盖两个 target
         MARKETING_VERSION: "2.0.0"
         CURRENT_PROJECT_VERSION: "1"
-        # 无付费账号：ad-hoc 签名，不强制签名
+        # 主 App 与扩展使用同一张个人开发证书，保持 TCC 指定要求稳定。
         CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "-"
-        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: "Apple Development: andy_m129@163.com (VRLXD5P3P7)"
+        DEVELOPMENT_TEAM: 9X349G8KD4
+        CODE_SIGNING_REQUIRED: YES
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: io.github.andym129.dev.finder-wand.FinderSync

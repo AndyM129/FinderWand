@@ -80,6 +80,9 @@ final class MenuNode {
     /// 图片（image=）：插件文件夹内的相对路径，或 base64 编码的图片数据
     var image: String?
 
+    /// 工具栏菜单文字样式。
+    var fontStyle: String?
+
     /// 解析后的菜单图标 PNG 数据（base64），由主 App 按 `image` 生成后传给扩展
     var imageData: String?
 
@@ -173,6 +176,7 @@ enum PluginOutputParser {
 
         node.sfimage = params["sfimage"]
         node.image = params["image"]
+        node.fontStyle = params["font"]?.lowercased()
 
         if let href = params["href"] {
             node.action = .href(href)

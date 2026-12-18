@@ -312,6 +312,13 @@ final class ToolbarActionHandler: NSObject {
                 item.representedObject = node
             }
 
+            if node.fontStyle == "bold" {
+                let color: NSColor = node.enabled ? .labelColor : .disabledControlTextColor
+                item.attributedTitle = NSAttributedString(string: node.title, attributes: [
+                    .font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize),
+                    .foregroundColor: color
+                ])
+            }
             menu.addItem(item)
         }
     }
