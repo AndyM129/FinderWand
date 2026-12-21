@@ -360,6 +360,12 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         addCard(title: "通知", subtitle: notificationStatus, control: button("打开设置", action: #selector(openNotifications)))
         addCard(title: "自动化", subtitle: "首次控制 Finder 或终端时由系统询问",
                 control: button("打开设置", action: #selector(openAutomation)))
+        addCard(title: "完全磁盘访问", subtitle: FullDiskAccess.isGranted ? "已允许" : "未允许，插件无法访问受保护目录（按需开启）",
+                control: button("打开设置", action: #selector(openFullDiskAccess)))
+
+        addSection("状态检查")
+        addCard(title: "重新检查", subtitle: "在系统设置中修改权限后，点击刷新状态。",
+                control: button("刷新", action: #selector(recheck)))
     }
 
     private static func notificationText(_ status: UNAuthorizationStatus) -> String {
@@ -375,6 +381,8 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility") }
     @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent") }
     @objc private func openAutomation() { openPrivacy("Privacy_Automation") }
+    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles") }
+    @objc private func recheck() { viewWillAppear() }
     @objc private func openNotifications() { open("x-apple.systempreferences:com.apple.Notifications-Settings.extension") }
 
     private func openPrivacy(_ anchor: String) {
@@ -500,6 +508,11 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
 
 final class HelpSettingsViewController: SettingsPageViewController {
     override func buildContent() {
+        addSection("快速上手")
+        for step in Self.quickStart {
+            addCard(title: step.0, subtitle: step.1, subtitleLines: 2)
+        }
+
         addSection("帮助")
         addCard(title: "FinderWand Wiki", subtitle: "查看安装、插件开发、Finder 工具栏和常见问题。",
                 control: button("打开", action: #selector(openWiki)))
@@ -507,13 +520,46 @@ final class HelpSettingsViewController: SettingsPageViewController {
                 control: button("打开", action: #selector(openRepository)))
 
         addSection("反馈")
-        addCard(title: "问题反馈", subtitle: "在 GitHub Issues 中提交问题。请不要附带含隐私信息的日志。",
+        addCard(title: "意见反馈", subtitle: "通过邮件发送建议，收件人 \(FeedbackService.address)。",
+                control: button("写邮件", action: #selector(sendSuggestion)))
+        let pending = FeedbackService.unreportedReports().count
+        addCard(title: "问题反馈",
+                subtitle: pending > 0 ? "将附带 \(pending) 条未反馈的崩溃与卡顿记录。" : "通过邮件报告问题；暂无未反馈的崩溃与卡顿记录。",
+                control: button("写邮件", action: #selector(sendIssue)))
+        addCard(title: "GitHub Issues", subtitle: "公开提交问题。请不要附带含隐私信息的日志。",
                 control: button("新建 Issue", action: #selector(openIssues)))
+
+        addSection("崩溃与卡顿记录（\(FeedbackService.reports().count)）")
+        let reports = FeedbackService.reports().prefix(10)
+        if reports.isEmpty {
+            addCard(title: "暂无记录", subtitle: "系统诊断报告中没有 FinderWand 的崩溃或卡顿记录。")
+        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        for report in reports {
+            addCard(title: report.isHang ? "卡顿" : "崩溃",
+                    subtitle: "\(formatter.string(from: report.date)) · \(report.url.lastPathComponent)") {
+                NSWorkspace.shared.activateFileViewerSelecting([report.url])
+            }
+        }
     }
 
     @objc private func openWiki() { NSWorkspace.shared.open(AppInfo.repositoryURL.appendingPathComponent("wiki")) }
     @objc private func openRepository() { NSWorkspace.shared.open(AppInfo.repositoryURL) }
     @objc private func openIssues() { NSWorkspace.shared.open(AppInfo.repositoryURL.appendingPathComponent("issues/new")) }
+    @objc private func sendSuggestion() { FeedbackService.sendSuggestion() }
+
+    /// 内置简短帮助，覆盖首次使用最常见的几步；完整内容见 Wiki
+    private static let quickStart: [(String, String)] = [
+        ("1. 启用 Finder 扩展", "在「权限与扩展」中打开 Finder 扩展，右键菜单才会出现 FinderWand 的插件。"),
+        ("2. 安装或新建插件", "在「插件」页从 GitHub、本地目录安装，或用内置模板新建。GitHub 来源默认停用，检查后再启用。"),
+        ("3. 使用 Finder 工具栏", "在插件详情页生成按钮，按住 ⌘ 拖到 Finder 工具栏。按住 ⌥ 点击按钮可显示完整菜单。"),
+        ("4. 排查问题", "在「高级」页打开今日运行日志；插件执行失败的原因与输出都记录在这里。")
+    ]
+    @objc private func sendIssue() {
+        FeedbackService.sendIssue()
+        rebuild()
+    }
 }
 
 final class AboutSettingsViewController: SettingsPageViewController {
@@ -541,14 +587,35 @@ final class AboutSettingsViewController: SettingsPageViewController {
         preview.target = self
         preview.action = #selector(togglePreviewUpdates(_:))
         addCard(title: "接收预览版", subtitle: "正式版也会检查更新的预发布版本。", control: preview)
+        let autoInstall = NSSwitch()
+        autoInstall.state = AppSettings.shared.autoInstallUpdates ? .on : .off
+        autoInstall.target = self
+        autoInstall.action = #selector(toggleAutoInstall(_:))
+        addCard(title: "自动下载并安装", subtitle: "发现新版本后自动下载，下载完成后由你确认重启。", control: autoInstall)
+        if let skipped = AppSettings.shared.skippedUpdateVersion {
+            addCard(title: "已跳过 v\(skipped)", subtitle: "自动检查不再提醒该版本。",
+                    control: button("恢复提醒", action: #selector(clearSkipped)))
+        }
         addCard(title: "发布说明", subtitle: AppInfo.releaseURL.absoluteString,
                 control: button("打开 Release", action: #selector(openRelease)))
         addSection("开源")
         addCard(title: "源代码", subtitle: AppInfo.repositoryURL.absoluteString,
                 control: button("打开 GitHub", action: #selector(openRepository)))
+        for item in OpenSourceLicenses.items {
+            addCard(title: item.name, subtitle: item.license) { NSWorkspace.shared.open(item.url) }
+        }
     }
 
     @objc private func checkUpdates() { onCheckUpdates() }
+    @objc private func toggleAutoInstall(_ sender: NSSwitch) {
+        AppSettings.shared.setAutoInstallUpdates(sender.state == .on)
+    }
+
+    @objc private func clearSkipped() {
+        AppSettings.shared.setSkippedUpdateVersion(nil)
+        rebuild()
+    }
+
     @objc private func toggleAutomaticUpdates(_ sender: NSSwitch) {
         AppSettings.shared.setAutomaticUpdateChecks(sender.state == .on)
         UpdateChecker.shared.restartAutomaticChecks()

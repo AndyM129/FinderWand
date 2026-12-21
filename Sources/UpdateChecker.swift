@@ -39,6 +39,9 @@ final class UpdateChecker {
     private var timer: Timer?
     private var initialWork: DispatchWorkItem?
 
+    /// 自动检查发现更新时的处理方；由菜单栏控制器注入，统一进入「软件更新」窗口
+    var onAutomaticCheck: (() -> Void)?
+
     /// 开始自动静默检查：发现新版本时发一条系统通知（点击后弹出更新窗口），已是最新或失败时不打扰
     /// 本地开发构建（channel 为 dev）版本号不代表发布版本，不做自动检查。
     func startAutomaticChecks() {
@@ -63,9 +66,16 @@ final class UpdateChecker {
         DispatchQueue.main.asyncAfter(deadline: .now() + initialCheckDelay, execute: work)
     }
 
+    /// 自动检查：交给菜单栏控制器处理（发现可用版本才打开窗口，跳过的版本不再提醒）；
+    /// 未注入处理方时退回系统通知。
     private func checkSilently() {
+        if let onAutomaticCheck {
+            onAutomaticCheck()
+            return
+        }
         check { [weak self] result in
             guard let self = self, case let .updateAvailable(update) = result else { return }
+            guard AppSettings.shared.skippedUpdateVersion != update.version else { return }
             let releaseIdentifier = update.pageURL.absoluteString
             guard UserDefaults.standard.string(forKey: self.notifiedVersionKey) != releaseIdentifier else { return }
 

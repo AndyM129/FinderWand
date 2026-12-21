@@ -34,6 +34,9 @@ final class MenuBarController: NSObject {
         UserNotifier.shared.register(action: UpdateChecker.showUpdateAction) { [weak self] in
             self?.checkForUpdates()
         }
+        UpdateChecker.shared.onAutomaticCheck = { [weak self] in
+            self?.runUpdateCheck(automatic: true)
+        }
     }
 
     /// 配置菜单栏按钮图标
@@ -55,53 +58,40 @@ final class MenuBarController: NSObject {
     private func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
+        // 按设计稿第 10 节的顺序；插件、工具栏等管理入口已迁入设置窗口
         menu.addItem(actionItem(title: "打开插件目录",
                                 action: #selector(openPluginDirectory)))
-
         menu.addItem(actionItem(title: "打开应用设置…",
                                 action: #selector(showSettings),
                                 keyEquivalent: ","))
 
-        // 已安装插件：列出各插件的标题、版本、启用态等信息
-        menu.addItem(installedPluginsMenuItem())
-
-        // 安装插件：三种来源
-        let installParent = NSMenuItem(title: "安装插件", action: nil, keyEquivalent: "")
-        let installMenu = NSMenu()
-        installMenu.addItem(actionItem(title: "从插件市场安装", action: #selector(installFromMarket)))
-        installMenu.addItem(actionItem(title: "从指定插件仓库安装", action: #selector(installFromRepo)))
-        installMenu.addItem(actionItem(title: "从指定目录导入并安装", action: #selector(importPluginFromDirectory)))
-        installParent.submenu = installMenu
-        menu.addItem(installParent)
-
-        menu.addItem(actionItem(title: "新建自定义插件",
-                                action: #selector(newPluginFromTemplate)))
-
-        // Finder 工具栏：为声明了 toolbar 的插件生成 / 移除按钮
-        menu.addItem(toolbarButtonsMenuItem())
-
         menu.addItem(.separator())
 
-        menu.addItem(actionItem(title: "检查更新",
+        menu.addItem(actionItem(title: "立即检查更新",
                                 action: #selector(checkForUpdates)))
 
-        // 开机自动运行：勾选态反映当前状态
-        let launchItem = actionItem(title: "开机自动运行",
+        // 与设置页「自动检查更新」共用同一开关
+        let autoUpdate = actionItem(title: "自动更新",
+                                    action: #selector(toggleAutomaticUpdates))
+        autoUpdate.state = AppSettings.shared.automaticUpdateChecks ? .on : .off
+        menu.addItem(autoUpdate)
+
+        let launchItem = actionItem(title: "开机启动",
                                     action: #selector(toggleLaunchAtLogin))
         launchItem.state = LoginItemManager.shared.isEnabled ? .on : .off
         menu.addItem(launchItem)
 
-        menu.addItem(terminalAppMenuItem())
-
-        // 关于：标题带版本号，如「关于 FinderWand (v1.5.1)」，点击打开 GitHub 仓库主页
-        menu.addItem(actionItem(title: "关于 FinderWand (\(AppInfo.aboutVersion))",
-                                action: #selector(openAbout)))
-
         menu.addItem(.separator())
 
-        menu.addItem(actionItem(title: "退出 FinderWand",
+        menu.addItem(actionItem(title: "退出 FinderWand（\(AppInfo.aboutVersion)）",
                                 action: #selector(quit),
                                 keyEquivalent: "q"))
+    }
+
+    @objc private func toggleAutomaticUpdates() {
+        AppSettings.shared.setAutomaticUpdateChecks(!AppSettings.shared.automaticUpdateChecks)
+        UpdateChecker.shared.restartAutomaticChecks()
+        if let menu = statusItem.menu { populateMenu(menu) }
     }
 
     /// 构建一个以 self 为 target 的菜单项
@@ -578,50 +568,46 @@ final class MenuBarController: NSObject {
 
     /// 检查更新：查询 GitHub 最新正式版并提示
     @objc func checkForUpdates() {
-        UpdateChecker.shared.check { [weak self] result in
-            self?.presentUpdateResult(result)
-        }
+        runUpdateCheck(automatic: false)
     }
 
-    /// 展示检查更新结果
-    private func presentUpdateResult(_ result: UpdateCheckResult) {
-        NSApp.activate(ignoringOtherApps: true)
-
-        if case let .updateAvailable(update) = result {
-            showUpdateWindow(update)
-            return
-        }
-
-        let alert = NSAlert()
-        switch result {
-        case .upToDate:
-            alert.messageText = "已是最新版本"
-            alert.informativeText = "当前版本 \(AppInfo.displayVersion) 已是最新。"
-            alert.addButton(withTitle: "好")
-            alert.runModal()
-
-        case .failed(let message):
-            alert.messageText = "检查更新失败"
-            alert.informativeText = message
-            alert.addButton(withTitle: "好")
-            alert.runModal()
-
-        case let .updateAvailable(update):
-            showUpdateWindow(update)
-        }
-    }
-
-    /// 弹出「软件更新」窗口；已打开时置前
-    private func showUpdateWindow(_ update: UpdateInfo) {
+    /// 检查更新。手动检查先显示「检查中」窗口；自动检查只在发现可用版本时打扰用户。
+    /// 开启「以后自动下载并安装」时，发现新版本直接进入下载阶段。
+    func runUpdateCheck(automatic: Bool) {
         if let window = updateWindowController {
             window.bringToFront()
             return
         }
+        let controller = UpdateWindowController()
+        var cancelled = false
+        controller.onCancelCheck = { cancelled = true }
+        if !automatic {
+            updateWindowController = controller
+            controller.show(stage: .checking) { [weak self] in self?.updateWindowController = nil }
+        }
 
-        let controller = UpdateWindowController(update: update)
-        updateWindowController = controller
-        controller.show { [weak self] in
-            self?.updateWindowController = nil
+        UpdateChecker.shared.check { [weak self] result in
+            guard let self, !cancelled else { return }
+            switch result {
+            case .updateAvailable(let update):
+                if automatic, AppSettings.shared.skippedUpdateVersion == update.version { return }
+                if automatic {
+                    self.updateWindowController = controller
+                    controller.show(stage: .found(update)) { [weak self] in self?.updateWindowController = nil }
+                } else {
+                    controller.apply(.found(update))
+                }
+                if AppSettings.shared.autoInstallUpdates, update.downloadURL != nil,
+                   UpdateInstaller.shared.preflightProblem() == nil {
+                    controller.beginDownload(update)
+                }
+            case .upToDate:
+                guard !automatic else { return }
+                controller.apply(.failed("当前版本 \(AppInfo.displayVersion) 已是最新。", nil))
+            case .failed(let message):
+                guard !automatic else { return }
+                controller.apply(.failed("检查更新失败：\(message)", nil))
+            }
         }
     }
 

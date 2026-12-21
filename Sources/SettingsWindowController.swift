@@ -46,6 +46,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     #if DEBUG
     /// 调试自检：打开某插件详情页并汇报正文布局结果，用于在无法截图时确认页面不是空白。
     func debugInspectPluginDetail(path: String) -> String {
+        if path == "all" {
+            showSettings()
+            return SettingsPage.allCases.map { page -> String in
+                show(route: .page(page), recordHistory: true)
+                guard let controller = detailViewController as? SettingsPageViewController else { return "\(page)=no-page" }
+                window?.contentView?.layoutSubtreeIfNeeded()
+                controller.view.layoutSubtreeIfNeeded()
+                let content = controller.content
+                return "\(page.rawValue)=\(content.arrangedSubviews.count)rows/\(Int(content.frame.height))h"
+            }.joined(separator: " ")
+        }
         showSettings()
         if let width = Double(UserDefaults.standard.string(forKey: "FWDebugInspectWidth") ?? ""), let window {
             var frame = window.frame

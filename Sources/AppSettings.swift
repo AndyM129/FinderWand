@@ -138,6 +138,26 @@ final class AppSettings {
         set("receivePreviewUpdates", enabled)
     }
 
+    /// 发现更新后自动下载并安装；默认开启
+    var autoInstallUpdates: Bool {
+        snapshot()["autoInstallUpdates"] as? Bool ?? true
+    }
+
+    @discardableResult
+    func setAutoInstallUpdates(_ enabled: Bool) -> Bool {
+        set("autoInstallUpdates", enabled)
+    }
+
+    /// 用户选择「跳过这个版本」的版本号；自动检查时不再提醒该版本
+    var skippedUpdateVersion: String? {
+        snapshot()["skippedUpdateVersion"] as? String
+    }
+
+    @discardableResult
+    func setSkippedUpdateVersion(_ version: String?) -> Bool {
+        set("skippedUpdateVersion", version.map { $0 as Any } ?? NSNull())
+    }
+
     @discardableResult
     func resetUserSettings() -> Bool {
         let defaults: [String: Any] = [
@@ -147,7 +167,9 @@ final class AppSettings {
             "logSegmentBytes": AppSettings.defaultLogSegmentBytes,
             "automaticUpdateChecks": true,
             "updateCheckIntervalDays": 1,
-            "receivePreviewUpdates": false
+            "receivePreviewUpdates": false,
+            "autoInstallUpdates": true,
+            "skippedUpdateVersion": NSNull()
         ]
         return update(defaults)
     }

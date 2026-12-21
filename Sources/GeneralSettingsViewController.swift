@@ -47,8 +47,17 @@ final class GeneralSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func changeLoginItem(_ sender: NSSwitch) {
-        sender.state == .on ? LoginItemManager.shared.enable() : LoginItemManager.shared.disable()
+        let wantsOn = sender.state == .on
+        let failure = wantsOn ? LoginItemManager.shared.enable() : LoginItemManager.shared.disable()
         sender.state = LoginItemManager.shared.isEnabled ? .on : .off
+        if let failure {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = wantsOn ? "无法开启开机自动运行" : "无法关闭开机自动运行"
+            alert.informativeText = "\(failure)\n\n可在「系统设置 → 通用 → 登录项与扩展」中手动调整。"
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+        }
     }
 
     @objc private func selectTerminal(_ sender: NSPopUpButton) {
