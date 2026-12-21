@@ -6,24 +6,21 @@ final class SettingsWindowController: NSWindowController {
     private var history = SettingsNavigationHistory()
     private let sidebar = SettingsSidebarView()
     private let detailContainer = NSView()
-    private let navigationControl = NSSegmentedControl(
-        images: [
-            NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "后退")!,
-            NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: "前进")!
-        ], trackingMode: .momentary, target: nil, action: nil
-    )
+    private let backButton = NSButton(image: NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "后退")!,
+                                       target: nil, action: nil)
+    private let forwardButton = NSButton(image: NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: "前进")!,
+                                          target: nil, action: nil)
     private var detailViewController: NSViewController?
 
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1_080, height: 720),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "FinderWand 设置"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
-        window.minSize = NSSize(width: 900, height: 620)
+        window.minSize = NSSize(width: 780, height: 540)
         configureWindowContent()
         show(page: .general, recordHistory: false)
     }
@@ -47,23 +44,22 @@ final class SettingsWindowController: NSWindowController {
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.onSelect = { [weak self] page in self?.show(page: page, recordHistory: true) }
         detailContainer.translatesAutoresizingMaskIntoConstraints = false
-        navigationControl.translatesAutoresizingMaskIntoConstraints = false
-        navigationControl.segmentStyle = .texturedRounded
-        navigationControl.controlSize = .large
-        navigationControl.target = self
-        navigationControl.action = #selector(navigateHistory(_:))
-        navigationControl.setWidth(42, forSegment: 0)
-        navigationControl.setWidth(42, forSegment: 1)
+        let navigation = NSStackView(views: [backButton, forwardButton])
+        navigation.orientation = .horizontal
+        navigation.spacing = 8
+        navigation.translatesAutoresizingMaskIntoConstraints = false
+        configureNavigationButton(backButton, action: #selector(goBack), tooltip: "后退")
+        configureNavigationButton(forwardButton, action: #selector(goForward), tooltip: "前进")
 
         root.addSubview(sidebar)
         root.addSubview(divider)
         root.addSubview(detailContainer)
-        root.addSubview(navigationControl)
+        root.addSubview(navigation)
         NSLayoutConstraint.activate([
             sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 292),
+            sidebar.widthAnchor.constraint(equalToConstant: 256),
             divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             divider.topAnchor.constraint(equalTo: root.topAnchor),
             divider.bottomAnchor.constraint(equalTo: root.bottomAnchor),
@@ -72,8 +68,8 @@ final class SettingsWindowController: NSWindowController {
             detailContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             detailContainer.topAnchor.constraint(equalTo: root.topAnchor),
             detailContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            navigationControl.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 34),
-            navigationControl.topAnchor.constraint(equalTo: root.topAnchor, constant: 22)
+            navigation.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 164),
+            navigation.topAnchor.constraint(equalTo: root.topAnchor, constant: 17)
         ])
         window?.contentView = root
     }
@@ -95,13 +91,31 @@ final class SettingsWindowController: NSWindowController {
             detail.topAnchor.constraint(equalTo: detailContainer.topAnchor),
             detail.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor)
         ])
-        navigationControl.setEnabled(history.canGoBack, forSegment: 0)
-        navigationControl.setEnabled(history.canGoForward, forSegment: 1)
+        backButton.isEnabled = history.canGoBack
+        forwardButton.isEnabled = history.canGoForward
     }
 
-    @objc private func navigateHistory(_ sender: NSSegmentedControl) {
-        let page = sender.selectedSegment == 0 ? history.goBack() : history.goForward()
-        sender.selectedSegment = -1
+    private func configureNavigationButton(_ button: NSButton, action: Selector, tooltip: String) {
+        button.isBordered = false
+        button.bezelStyle = .inline
+        button.contentTintColor = SettingsTheme.secondaryText
+        button.alphaValue = 0.72
+        button.target = self
+        button.action = action
+        button.toolTip = tooltip
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+    }
+
+    @objc private func goBack() {
+        let page = history.goBack()
+        guard let page else { return }
+        show(page: page, recordHistory: false)
+    }
+
+    @objc private func goForward() {
+        let page = history.goForward()
         guard let page else { return }
         show(page: page, recordHistory: false)
     }
@@ -118,19 +132,19 @@ private final class SettingsSidebarItem: NSControl {
         label = NSTextField(labelWithString: page.title)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 13
+        layer?.cornerRadius = 10
         icon.image = NSImage(systemSymbolName: page.symbolName, accessibilityDescription: page.title)
-        icon.symbolConfiguration = .init(pointSize: 18, weight: .medium)
+        icon.symbolConfiguration = .init(pointSize: 16, weight: .medium)
         icon.translatesAutoresizingMaskIntoConstraints = false
-        label.font = .systemFont(ofSize: 16, weight: .semibold)
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(icon)
         addSubview(label)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 17),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 22), icon.heightAnchor.constraint(equalToConstant: 22),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 13),
+            icon.widthAnchor.constraint(equalToConstant: 18), icon.heightAnchor.constraint(equalToConstant: 18),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 11),
             label.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
         updateAppearance()
@@ -169,10 +183,10 @@ private final class SettingsSidebarView: NSView {
         icon.layer?.masksToBounds = true
         icon.translatesAutoresizingMaskIntoConstraints = false
         let name = NSTextField(labelWithString: "FinderWand")
-        name.font = .systemFont(ofSize: 25, weight: .bold)
+        name.font = .systemFont(ofSize: 21, weight: .bold)
         name.textColor = SettingsTheme.primaryText
         let subtitle = NSTextField(labelWithString: "文件操作工具")
-        subtitle.font = .systemFont(ofSize: 13, weight: .medium)
+        subtitle.font = .systemFont(ofSize: 12, weight: .medium)
         subtitle.textColor = SettingsTheme.secondaryText
         let identity = NSStackView(views: [name, subtitle])
         identity.orientation = .vertical
@@ -181,38 +195,38 @@ private final class SettingsSidebarView: NSView {
         let brand = NSStackView(views: [icon, identity])
         brand.orientation = .horizontal
         brand.alignment = .centerY
-        brand.spacing = 12
+        brand.spacing = 10
         brand.translatesAutoresizingMaskIntoConstraints = false
 
         let navigation = NSStackView()
         navigation.orientation = .vertical
-        navigation.spacing = 7
+        navigation.spacing = 5
         navigation.translatesAutoresizingMaskIntoConstraints = false
         for page in SettingsPage.allCases {
             let item = SettingsSidebarItem(page: page)
             item.target = self
             item.action = #selector(selectItem(_:))
             item.translatesAutoresizingMaskIntoConstraints = false
-            item.heightAnchor.constraint(equalToConstant: 48).isActive = true
+            item.heightAnchor.constraint(equalToConstant: 42).isActive = true
             navigation.addArrangedSubview(item)
             items.append(item)
         }
         let version = NSTextField(labelWithString: AppInfo.displayVersion)
-        version.font = .systemFont(ofSize: 12, weight: .medium)
+        version.font = .systemFont(ofSize: 11, weight: .medium)
         version.textColor = SettingsTheme.secondaryText
         version.translatesAutoresizingMaskIntoConstraints = false
         addSubview(brand)
         addSubview(navigation)
         addSubview(version)
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 48), icon.heightAnchor.constraint(equalToConstant: 48),
-            brand.topAnchor.constraint(equalTo: topAnchor, constant: 84),
-            brand.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
-            navigation.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 46),
-            navigation.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            navigation.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            version.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
-            version.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -26)
+            icon.widthAnchor.constraint(equalToConstant: 40), icon.heightAnchor.constraint(equalToConstant: 40),
+            brand.topAnchor.constraint(equalTo: topAnchor, constant: 64),
+            brand.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 26),
+            navigation.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 32),
+            navigation.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            navigation.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            version.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 26),
+            version.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20)
         ])
     }
 
@@ -226,10 +240,10 @@ private final class PlaceholderSettingsViewController: NSViewController {
     override func loadView() {
         view = NSView()
         let title = NSTextField(labelWithString: page.title)
-        title.font = .systemFont(ofSize: 34, weight: .bold)
+        title.font = .systemFont(ofSize: 28, weight: .bold)
         title.textColor = SettingsTheme.primaryText
         let message = NSTextField(labelWithString: "此模块将在后续迭代中实现。")
-        message.font = .systemFont(ofSize: 15)
+        message.font = .systemFont(ofSize: 13)
         message.textColor = SettingsTheme.secondaryText
         let stack = NSStackView(views: [title, message])
         stack.orientation = .vertical
@@ -238,8 +252,8 @@ private final class PlaceholderSettingsViewController: NSViewController {
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 74),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 58)
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 58),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 44)
         ])
     }
 }
