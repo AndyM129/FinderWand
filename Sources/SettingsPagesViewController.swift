@@ -80,6 +80,7 @@ class SettingsPageViewController: NSViewController {
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
                  subtitleLines: Int = 1, controlSpacing: CGFloat = 24,
+                 titleDetail: String? = nil, fillsCopyWidth: Bool = false,
                  onClick: (() -> Void)? = nil) -> NSView {
         if currentGroup == nil { addSection("") }
         guard let group = currentGroup else { return NSView() }
@@ -93,6 +94,20 @@ class SettingsPageViewController: NSViewController {
         let titleLabel = SettingsLabel(title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.textColor = SettingsTheme.primaryText
+        let titleLine: NSView
+        if let titleDetail, !titleDetail.isEmpty {
+            let detailLabel = SettingsLabel(titleDetail)
+            detailLabel.font = .systemFont(ofSize: 11, weight: .medium)
+            detailLabel.textColor = SettingsTheme.secondaryText
+            detailLabel.lineBreakMode = .byTruncatingTail
+            let line = NSStackView(views: [titleLabel, detailLabel])
+            line.orientation = .horizontal
+            line.alignment = .firstBaseline
+            line.spacing = 6
+            titleLine = line
+        } else {
+            titleLine = titleLabel
+        }
         let subtitleLabel = SettingsLabel(subtitle)
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = SettingsTheme.secondaryText
@@ -105,7 +120,7 @@ class SettingsPageViewController: NSViewController {
             subtitleLabel.cell?.isScrollable = false
         }
 
-        let copy = NSStackView(views: [titleLabel, subtitleLabel])
+        let copy = NSStackView(views: [titleLine, subtitleLabel])
         copy.orientation = .vertical
         copy.alignment = .leading
         copy.spacing = 3
@@ -121,10 +136,15 @@ class SettingsPageViewController: NSViewController {
             control.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(control)
             constraints += [
-                copy.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -controlSpacing),
+                fillsCopyWidth
+                    ? copy.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -controlSpacing)
+                    : copy.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -controlSpacing),
                 control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -22),
                 control.centerYAnchor.constraint(equalTo: card.centerYAnchor)
             ]
+            if fillsCopyWidth {
+                constraints.append(subtitleLabel.widthAnchor.constraint(equalTo: copy.widthAnchor))
+            }
         } else {
             constraints.append(copy.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22))
         }
@@ -245,13 +265,15 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         for plugin in plugins {
             let metadata = plugin.metadata
             let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
-            let status = metadata.schemaRejection(pluginID: plugin.id) == nil ? version : "需升级到 v2 契约"
-            let description = metadata.pluginDescription.map { " · \($0)" } ?? ""
+            let compatibility = metadata.schemaRejection(pluginID: plugin.id) == nil ? nil : "需升级到 v2 契约"
+            let details = [version, plugin.id, metadata.author.map { "作者：\($0)" }, compatibility].compactMap { $0 }
             addCard(title: metadata.title ?? plugin.id,
-                    subtitle: "\(status) · \(plugin.id)\(description)",
+                    subtitle: metadata.pluginDescription ?? "未填写插件描述",
                     control: pluginControls(plugin),
                     subtitleLines: 2,
-                    controlSpacing: 25) { [weak self] in self?.onSelectPlugin(plugin) }
+                    controlSpacing: 25,
+                    titleDetail: details.joined(separator: "  "),
+                    fillsCopyWidth: true) { [weak self] in self?.onSelectPlugin(plugin) }
         }
     }
 
