@@ -25,12 +25,15 @@ enum SplitDirection: String, Equatable {
     case vertical
     /// 水平方向（左右分屏）：Finder 在左、终端在右，`split=horizontal`
     case horizontal
+    /// 当前屏幕居中显示终端，不调整 Finder 窗口，`split=center`
+    case center
 
     /// 解析 `split=` 的值；不识别的值（含 `false`）视为不分屏
     init?(parameter: String?) {
         switch parameter?.lowercased() {
         case "true", "vertical": self = .vertical
         case "horizontal": self = .horizontal
+        case "center": self = .center
         default: return nil
         }
     }
@@ -46,7 +49,9 @@ struct BashCommand {
     let terminal: TerminalChoice?
     /// 后台执行失败（退出码非 0）时是否发系统通知；`notify=false` 关闭
     let notifyOnFailure: Bool
-    /// 在终端运行时与 Finder 窗口分屏的方向；nil 表示不分屏，后台执行时忽略
+    /// 命令成功后，是否把 NUL 结尾的标准输出作为文件路径交给 Finder 选中并进入重命名
+    let finderRename: Bool
+/// 在终端运行时的窗口布局；nil 表示不调整窗口，后台执行时忽略
     var split: SplitDirection? = nil
 }
 
@@ -66,13 +71,16 @@ final class MenuNode {
     var action: PluginAction?
     var children: [MenuNode] = []
 
+    /// `primary=true` 的工具栏默认动作标记
+    var isPrimary = false
+
     /// SF Symbol 图标名（sfimage=）
     var sfimage: String?
 
     /// 图片（image=）：插件文件夹内的相对路径，或 base64 编码的图片数据
     var image: String?
 
-    /// 菜单文字样式（font=），目前支持 bold。工具栏菜单使用，Finder Sync 菜单忽略。
+    /// 工具栏菜单文字样式。
     var fontStyle: String?
 
     /// 解析后的菜单图标 PNG 数据（base64），由主 App 按 `image` 生成后传给扩展
@@ -80,6 +88,9 @@ final class MenuNode {
 
     /// 所属插件的显示名，由主 App 构建时填入，用于失败通知
     var pluginName: String?
+
+    /// 所属插件元信息，由主 App 构建时填入，动作执行时用于 `FW_PLUGIN_*` 便利视图
+    var pluginInfo: FWContext.PluginInfo?
 
     init(title: String, isSeparator: Bool = false, enabled: Bool = true, action: PluginAction? = nil) {
         self.title = title
@@ -101,11 +112,13 @@ final class MenuNode {
 ///         `terminal=iterm` / `terminal=terminal` 固定用 iTerm / 系统「终端」。默认后台静默执行。
 ///         只写 `terminal=`、不写 `bash=` 时，只打开终端并 cd 到当前目录。
 ///       - `notify=false` 表示后台执行失败时不发系统通知（默认退出码非 0 时通知）。
+///       - `finderRename=true` 表示后台命令成功后，标准输出必须是一个 NUL 结尾的绝对路径；
+///         宿主会在 Finder 中选中该文件并发送 Return 进入系统原生重命名模式。
 ///       - `split=true|vertical|horizontal` 配合 `terminal=`：在新终端窗口运行，并与 Finder 窗口按方向等分屏幕
-///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）。
+///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）；`split=center` 在当前屏幕居中显示终端，不调整 Finder。
 ///       - `href=<url>` 表示点击打开链接。
 ///       - `disabled=true` 表示不可点击（置灰）。
-///       - `font=bold` 为菜单文字加粗，目前仅工具栏菜单支持。
+///       - `primary=true` 标记工具栏普通点击优先直接执行的一级动作；⌥ 点击仍显示完整菜单。
 ///       - `sfimage=<SF Symbol 名>` 为菜单项加图标（图标会按当前深浅色着色）。
 ///       - `image=<插件文件夹内的相对路径 | base64 图片>` 为菜单项加图片（原样显示，16pt），与 `sfimage` 同时给出时优先用 `image`。
 ///   - 脚本输出为空即不贡献任何菜单项（实现条件显示/隐藏）。
@@ -159,6 +172,7 @@ enum PluginOutputParser {
         if params["disabled"] == "true" {
             node.enabled = false
         }
+        node.isPrimary = params["primary"] == "true"
 
         node.sfimage = params["sfimage"]
         node.image = params["image"]
@@ -171,6 +185,7 @@ enum PluginOutputParser {
                                             args: collectPositionalParams(params),
                                             terminal: TerminalChoice(parameter: params["terminal"]),
                                             notifyOnFailure: params["notify"] != "false",
+                                            finderRename: params["finderRename"] == "true",
                                             split: SplitDirection(parameter: params["split"])))
         } else if let terminal = TerminalChoice(parameter: params["terminal"]) {
             // 只有 terminal=、没有 bash=：打开终端并 cd 到当前目录，不执行命令
@@ -178,6 +193,7 @@ enum PluginOutputParser {
                                             args: [],
                                             terminal: terminal,
                                             notifyOnFailure: params["notify"] != "false",
+                                            finderRename: false,
                                             split: SplitDirection(parameter: params["split"])))
         }
 

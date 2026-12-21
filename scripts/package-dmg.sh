@@ -40,7 +40,7 @@ echo "==> commit         = $GIT_SHA"
 xcodegen generate
 
 # 组装 xcodebuild 版本与签名覆盖参数
-# 使用个人 Apple Development 证书签名，不加 CODE_SIGNING_ALLOWED=NO，
+# 使用固定 Apple Development 证书签名，保留主程序及扩展的签名身份。
 # 让 Xcode 在构建期就为 App 与内嵌扩展签名并带上各自的 entitlements（扩展需 app-sandbox 才能被加载）。
 BUILD_SETTINGS=(
   ARCHS="arm64 x86_64"
@@ -67,11 +67,21 @@ xcodebuild \
 
 APP="$DERIVED_DATA/Build/Products/Release/$APP_NAME.app"
 PLIST="$APP/Contents/Info.plist"
+SHORT_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")"
+if [[ -n "${LABEL:-}" ]]; then
+  # 由调用方（如 CI）显式指定 label，保证 dmg 命名、App 元信息与 Release tag 一致
+  LABEL="$LABEL"
+elif [[ "$CHANNEL" == "beta" ]]; then
+  LABEL="v${SHORT_VER}-beta-${GIT_SHA}-${TIMESTAMP}"
+else
+  LABEL="v${SHORT_VER}"
+fi
 
 # 注入构建渠道与元信息，供 App 内版本显示（M2 使用）
 plutil -replace FWBuildChannel -string "$CHANNEL" "$PLIST"
 plutil -replace FWGitCommit -string "$GIT_SHA" "$PLIST"
 plutil -replace FWBuildTimestamp -string "$TIMESTAMP" "$PLIST"
+plutil -replace FWReleaseTag -string "$LABEL" "$PLIST"
 
 # 修改了 App 顶层 Info.plist 后需重新签名。
 # 从内到外签名（禁止 --deep）：
@@ -80,23 +90,9 @@ plutil -replace FWBuildTimestamp -string "$TIMESTAMP" "$PLIST"
 #   2. 再签外层 App。
 APPEX="$APP/Contents/PlugIns/FinderWandSync.appex"
 EXT_ENTITLEMENTS="$ROOT/FinderSyncExtension/FinderWandSync.entitlements"
-if [[ -f "$EXT_ENTITLEMENTS" ]]; then
-  codesign --force --sign "Apple Development: andy_m129@163.com (VRLXD5P3P7)" --timestamp=none --entitlements "$EXT_ENTITLEMENTS" "$APPEX"
-else
-  echo "警告: 未找到扩展 entitlements（$EXT_ENTITLEMENTS），扩展可能无法加载"
-  codesign --force --sign "Apple Development: andy_m129@163.com (VRLXD5P3P7)" --timestamp=none "$APPEX"
-fi
+codesign --force --sign "Apple Development: andy_m129@163.com (VRLXD5P3P7)" --timestamp=none --entitlements "$EXT_ENTITLEMENTS" "$APPEX"
 codesign --force --sign "Apple Development: andy_m129@163.com (VRLXD5P3P7)" --timestamp=none "$APP"
-
-SHORT_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")"
-if [[ -n "${LABEL:-}" ]]; then
-  # 由调用方（如 CI）显式指定 label，保证 dmg 命名与 Release tag 一致
-  LABEL="$LABEL"
-elif [[ "$CHANNEL" == "beta" ]]; then
-  LABEL="v${SHORT_VER}-beta-${GIT_SHA}-${TIMESTAMP}"
-else
-  LABEL="v${SHORT_VER}"
-fi
+codesign --verify --deep --strict "$APP"
 
 # 组装 dmg 内容：App + 指向 /Applications 的软链 + 「已阻止打开」的修复说明
 STAGING="$DIST/staging"
@@ -228,7 +224,8 @@ hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || hdiutil detach "$MOUNT_DIR" -forc
 # 转成压缩只读 dmg
 hdiutil convert "$RW_DMG" -format UDZO -o "$DMG"
 rm -f "$RW_DMG"
-shasum -a 256 "$DMG" > "$DMG.sha256"
+# 校验文件只写产物文件名，下载到任意目录后都可直接执行 `shasum -a 256 -c`。
+(cd "$DIST" && shasum -a 256 "${DMG:t}" > "${DMG:t}.sha256")
 
 rm -rf "$STAGING"
 

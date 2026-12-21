@@ -21,6 +21,8 @@ else {
 
 /// 宿主监听的分布式通知名，与宿主 `ToolbarActionHandler.notificationName` 保持一致
 let notificationName = Notification.Name(hostBundleID + ".toolbar")
+// Finder 消费鼠标事件，启动器只能读取启动瞬间仍保留的修饰键状态。
+let optionKeyPressed = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
 
 if let host = NSRunningApplication.runningApplications(withBundleIdentifier: hostBundleID).first {
     // 宿主刚启动、尚未注册监听时，等它启动完成再发，避免通知丢失
@@ -31,7 +33,7 @@ if let host = NSRunningApplication.runningApplications(withBundleIdentifier: hos
 
     DistributedNotificationCenter.default().postNotificationName(notificationName,
                                                                  object: pluginID,
-                                                                 userInfo: nil,
+                                                                 userInfo: ["optionKey": optionKeyPressed],
                                                                  deliverImmediately: true)
     // 投递是异步的：发完立即退出，通知可能还没交给系统就随进程丢失（实测点击偶发无反应），稍等再退
     RunLoop.current.run(until: Date().addingTimeInterval(0.3))
@@ -44,7 +46,8 @@ guard let hostURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: h
 }
 
 let configuration = NSWorkspace.OpenConfiguration()
-configuration.arguments = ["-FWToolbarPluginID", pluginID]
+configuration.arguments = ["-FWToolbarPluginID", pluginID,
+                           "-FWToolbarOptionKey", optionKeyPressed ? "YES" : "NO"]
 configuration.activates = false
 
 let launched = DispatchSemaphore(value: 0)

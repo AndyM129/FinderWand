@@ -60,12 +60,49 @@ final class PluginMetadataTests: XCTestCase {
         XCTAssertEqual(metadata.timeout, 1.8)
     }
 
+    /// 契约 v2：只有 schema: 2 被接受，其余一律给可操作提示（DESIGN.md 6.7）
+    func testSchemaV2IsTheOnlySupportedContract() throws {
+        let supported = PluginMetadataStore.parse(entryURL: try writeEntry(
+            "#!/bin/bash\n# ---\n# schema: 2\n# minAppVersion: 2.0.0\n# ---\n"))
+        XCTAssertEqual(supported.schema, PluginMetadata.currentSchema)
+        XCTAssertTrue(supported.isSchemaSupported)
+        XCTAssertNil(supported.schemaRejection(pluginID: "Demo"))
+        XCTAssertEqual(supported.minAppVersion, "2.0.0")
+    }
+
+    func testSchemaV1OrMissingIsRejectedWithUpgradeHint() throws {
+        let declaredV1 = PluginMetadataStore.parse(entryURL: try writeEntry(
+            "#!/bin/bash\n# ---\n# schema: 1\n# title: 旧助手\n# ---\n"))
+        let missing = PluginMetadataStore.parse(entryURL: try writeEntry(
+            "#!/bin/bash\n# ---\n# title: 无版本\n# ---\n"))
+
+        for metadata in [declaredV1, missing] {
+            XCTAssertFalse(metadata.isSchemaSupported)
+            let hint = try XCTUnwrap(metadata.schemaRejection(pluginID: "Demo"))
+            XCTAssertTrue(hint.contains("schema: 2"))
+            XCTAssertTrue(hint.contains("FW_CONTEXT_FILE"), "提示须给出具体改造方式")
+            XCTAssertTrue(hint.contains("v1"))
+        }
+        XCTAssertTrue(try XCTUnwrap(declaredV1.schemaRejection(pluginID: "Demo")).contains("旧助手"))
+        XCTAssertTrue(try XCTUnwrap(missing.schemaRejection(pluginID: "Demo")).contains("无版本"))
+    }
+
+    func testFutureSchemaAsksForHostUpgrade() throws {
+        let future = PluginMetadataStore.parse(entryURL: try writeEntry("# ---\n# schema: 3\n# ---\n"))
+        XCTAssertFalse(future.isSchemaSupported)
+        let hint = try XCTUnwrap(future.schemaRejection(pluginID: "Demo"))
+        XCTAssertTrue(hint.contains("schema: 3"))
+        XCTAssertTrue(hint.contains("升级 FinderWand"))
+    }
+
     func testDefaultsWithoutBlock() throws {
         let metadata = PluginMetadataStore.parse(entryURL: try writeEntry("#!/bin/bash\necho hi\n"))
 
         XCTAssertNil(metadata.title)
         XCTAssertTrue(metadata.enabled)
         XCTAssertNil(metadata.timeout)
+        XCTAssertNil(metadata.schema)
+        XCTAssertFalse(metadata.isSchemaSupported, "无元信息块的插件按 v1 契约明确拒绝")
     }
 
     func testBlockStopsAtClosingMarker() throws {

@@ -19,16 +19,8 @@ final class PluginService {
     let actionQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.action",
                                             attributes: .concurrent)
 
-    /// 串行写 run.log，避免并发动作的日志交错
+    /// 串行写 JSONL 日志：切段判定、单条截断、保留期清理都在此队列内完成，避免并发竞态
     private let logQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.log")
-
-    private static let logDateFormatter = ISO8601DateFormatter()
-
-    /// 运行日志文件名（位于插件目录）
-    static let logFileName = "run.log"
-
-    /// 运行日志超过该大小时轮转为 run.log.1（只保留 1 份旧日志）
-    private let logRotationSize = 1024 * 1024
 
     /// 构建期默认的单脚本超时（秒）；插件可用元信息 `timeout` 覆盖
     let scriptTimeout: TimeInterval = 1.5
@@ -43,23 +35,45 @@ final class PluginService {
     /// 脚本在后台派生的子进程会继承输出管道，管道迟迟不关闭时不再等待，避免卡住调用方。
     private let outputDrainTimeout: TimeInterval = 0.2
 
-    /// actionId 计数与动作表（含点击时的上下文）
+    /// actionId 计数与动作表（只存菜单项规格，不存构建期上下文快照）
     private var nextActionId = 1
     private var actions: [Int: StoredAction] = [:]
 
+    /// 构建期菜单来源表：按 buildRequestId 有界保存，仅在 `contextFallback=snapshot` 分支取用
+    private var buildOrigins: [String: FWActionContext.Origin] = [:]
+
+    /// 单个构建期来源表的上限与裁剪后保留数（与动作表同在串行 queue 上读写）
+    private let buildOriginLimit = 64
+    private let buildOriginKeep = 32
+
     struct StoredAction {
         let action: PluginAction
-        let currentDir: String
-        let selected: [String]
-        /// 触发方式（右键菜单 / 工具栏），执行时以 `FW_ENTRY` 传给脚本
-        var entry: PluginEntry = .contextMenu
+        /// 该菜单项所属的构建请求；工具栏入口没有扩展构建请求，为 nil
+        let buildRequestId: String?
+        /// 构建期插件元信息（含 `FW_PLUGIN_DIR` 的正确来源），不随 `bash=` 命令路径漂移
+        let plugin: FWContext.PluginInfo?
         /// 菜单项标题与所属插件名，用于失败通知
         let title: String
         let pluginName: String?
     }
 
+    /// 一次动作执行的完整输入：菜单项规格 + 已解析的动作期上下文（可跨并发队列传递）
+    struct ActionInvocation {
+        let stored: StoredAction
+        let context: FWContext
+    }
+
     /// 开始监听扩展的 Darwin 通知
     func start() {
+        // 上次运行残留的上下文文件（终端脚本被中断等）在启动时回收
+        FWContextFile.cleanupStale()
+        // 启动时执行保留期清理；单日段数异常时只发一次告警，不丢日志
+        FWRunLog.shared.onCap = { day in
+            UserNotifier.notify(title: "⚠️ FinderWand 日志分段异常",
+                                body: "\(day) 日志段数超过 \(FWRunLog.segmentAlertThreshold)，已记录 logCap 事件；日志未丢弃")
+        }
+        logQueue.async { FWRunLog.shared.cleanup() }
+
         DarwinObserverRegistry.shared.register(name: FWIPC.darwinBuildName) {
             PluginService.shared.handleBuildNotification()
         }
@@ -105,16 +119,31 @@ final class PluginService {
             guard
                 let data = try? Data(contentsOf: file),
                 let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let requestId = object["id"] as? String
+                let requestId = object[FWIPC.RequestKey.id] as? String,
+                let context = FWContext(request: object)
             else { continue }
 
-            let currentDir = object["currentDir"] as? String ?? ""
-            let selected = object["selected"] as? [String] ?? []
+            // 记录本次菜单的构建期来源：只在扩展 action 中读不到采集值时作快照兜底，
+            // 并据构建时刻计算动作期 contextAgeMs。
+            rememberBuildOrigin(FWActionContext.Origin(buildRequestId: requestId,
+                                                       context: context,
+                                                       builtAt: created))
 
+            // 每次 build 请求写一条请求级日志，把 menuKind / target / selected 原值长期留存，
+            // 供 DESIGN.md 6.5 的分栏三 case 实证按 requestId 判读；不依赖插件是否失败。
+            // 与插件失败日志的区别：本条 summary 为 "build request"、level 为 info、无 pluginId。
+            appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build,
+                                        summary: "build request",
+                                        phase: FWIPC.Phase.build,
+                                        requestId: requestId,
+                                        context: context))
+
+            // 契约 v2：结构化上下文由 FWContext 统一承载；脚本读 FW_CONTEXT_FILE，
+            // 不再使用位置参数或有损的换行拼接环境变量。
             // 响应须在扩展放弃等待前写出，留出序列化与 IPC 的余量
             let deadline = created.addingTimeInterval(FWIPC.buildTimeout - responseMargin)
-            let nodes = buildNodes(currentDir: currentDir, selected: selected, deadline: deadline)
-            let items = serialize(nodes, currentDir: currentDir, selected: selected)
+            let nodes = buildNodes(context: context, deadline: deadline)
+            let items = serialize(nodes, context: context)
 
             let response: [String: Any] = ["items": items]
             if let data = try? JSONSerialization.data(withJSONObject: response, options: []) {
@@ -136,6 +165,17 @@ final class PluginService {
                 let created = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
                 return (url, created)
             }
+    }
+
+    /// 有界保存构建期来源；只在串行 queue 上调用
+    private func rememberBuildOrigin(_ origin: FWActionContext.Origin) {
+        buildOrigins[origin.buildRequestId] = origin
+        if buildOrigins.count > buildOriginLimit {
+            let recent = buildOrigins.values
+                .sorted { $0.builtAt > $1.builtAt }
+                .prefix(buildOriginKeep)
+            buildOrigins = Dictionary(uniqueKeysWithValues: recent.map { ($0.buildRequestId, $0) })
+        }
     }
 
     /// 清理扩展超时后未被取走的响应文件，避免在扩展容器内堆积
@@ -184,7 +224,7 @@ final class PluginService {
     /// 只加载「含 main.sh 的插件文件夹」，顶层散放的 `.sh` 忽略；`enabled=false` 的插件跳过。
     /// 各插件相互独立，改为并行执行以降低 `menu(for:)` 的同步等待时延，结果按文件夹名顺序回填保序。
     /// 到 deadline 仍未返回的插件按超时处理，保证扩展在等待上限内拿到其余插件的菜单。
-    private func buildNodes(currentDir: String, selected: [String], deadline: Date) -> [MenuNode] {
+    private func buildNodes(context: FWContext, deadline: Date) -> [MenuNode] {
         // 仅加载启用、且声明用于右键菜单的插件
         let plugins = installedPlugins().filter { $0.metadata.enabled && $0.metadata.entries.contains(.contextMenu) }
 
@@ -196,29 +236,79 @@ final class PluginService {
         let group = DispatchGroup()
 
         for (index, plugin) in plugins.enumerated() {
+            // 契约 v2：schema ≠ 2 的插件不执行、不静默失效，给出可操作的升级提示项
+            if let rejection = plugin.metadata.schemaRejection(pluginID: plugin.id) {
+                perPluginNodes[index] = [failureNode(title: "⚠️ \(plugin.id)（需升级到 v2 契约）")]
+                appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                            summary: "build plugin=\(plugin.id) 契约版本不受支持",
+                                            status: -1,
+                                            output: rejection,
+                                            level: FWRunLogLevel.error,
+                                            phase: FWIPC.Phase.build,
+                                            requestId: context.requestId,
+                                            pluginId: plugin.id,
+                                            context: context))
+                continue
+            }
+
             group.enter()
             buildRunQueue.async { [weak self] in
                 defer { group.leave() }
                 guard let self = self else { return }
 
+                let pluginInfo = FWContext.PluginInfo(
+                    id: plugin.id,
+                    version: plugin.metadata.version,
+                    dir: plugin.entryURL.deletingLastPathComponent().path
+                )
+                var pluginContext = context
+                pluginContext.plugin = pluginInfo
+
+                // 每个插件一份上下文文件：元信息层（id / version / dir）因插件而异
+                let scriptContext: FWScriptEnvironment
+                do {
+                    scriptContext = try FWContextFile.make(pluginContext)
+                } catch {
+                    let nodes = [self.failureNode(title: "⚠️ \(plugin.id)（上下文生成失败）")]
+                    self.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                    summary: "build plugin=\(plugin.id) 上下文生成失败",
+                                                    status: -1,
+                                                    output: error.localizedDescription,
+                                                    level: FWRunLogLevel.error,
+                                                    phase: FWIPC.Phase.build,
+                                                    requestId: context.requestId,
+                                                    pluginId: plugin.id,
+                                                    context: pluginContext))
+                    lock.lock()
+                    perPluginNodes[index] = nodes
+                    lock.unlock()
+                    return
+                }
+                defer { FWContextFile.remove(scriptContext.fileURL) }
+
+                // 契约 v2：宿主不注入位置参数，位置参数留给插件自定义用途
                 let result = self.run(executable: plugin.entryURL.path,
-                                      args: [currentDir] + selected,
-                                      currentDir: currentDir,
-                                      selected: selected,
+                                      args: [],
+                                      context: scriptContext,
                                       timeout: plugin.metadata.timeout ?? self.scriptTimeout)
 
                 var nodes = PluginOutputParser.parse(result.output)
                 self.prepare(nodes,
                              pluginFolder: plugin.entryURL.deletingLastPathComponent(),
-                             pluginName: plugin.metadata.title ?? plugin.id)
+                             pluginName: plugin.metadata.title ?? plugin.id,
+                             pluginInfo: pluginInfo)
 
                 // 构建期脚本失败/超时：写日志，并注入一个点击可查看日志的提示项（以插件 id 标识）
                 if result.timedOut {
                     nodes.append(self.failureNode(title: "⚠️ \(plugin.id)（执行超时）"))
-                    self.appendRunLog(summary: "build plugin=\(plugin.id) 超时", status: result.status, output: result.output)
+                    self.appendBuildLog(plugin: plugin, pluginContext: pluginContext,
+                                        summary: "build plugin=\(plugin.id) 超时",
+                                        status: result.status, output: result.output)
                 } else if result.status != 0 {
                     nodes.append(self.failureNode(title: "⚠️ \(plugin.id)（执行失败，退出码 \(result.status)）"))
-                    self.appendRunLog(summary: "build plugin=\(plugin.id)", status: result.status, output: result.output)
+                    self.appendBuildLog(plugin: plugin, pluginContext: pluginContext,
+                                        summary: "build plugin=\(plugin.id)",
+                                        status: result.status, output: result.output)
                 }
 
                 lock.lock()
@@ -238,25 +328,30 @@ final class PluginService {
         }
     }
 
-    /// 构建期失败提示项：点击打开 run.log
+    /// 构建期失败提示项：点击打开当日日志首段
     func failureNode(title: String) -> MenuNode {
         let logURL = AppInfo.logFileURL
         return MenuNode(title: title, action: .href(logURL.absoluteString))
     }
 
-    /// 补齐节点树的主 App 侧信息：把 `image=` 解析为菜单图片数据（扩展读不到插件目录），并记下所属插件名
-    func prepare(_ nodes: [MenuNode], pluginFolder: URL, pluginName: String) {
+    /// 补齐节点树的主 App 侧信息：把 `image=` 解析为菜单图片数据（扩展读不到插件目录），
+    /// 并记下所属插件名与元信息（动作执行时据此注入 `FW_PLUGIN_*`）
+    func prepare(_ nodes: [MenuNode],
+                 pluginFolder: URL,
+                 pluginName: String,
+                 pluginInfo: FWContext.PluginInfo? = nil) {
         for node in nodes {
             node.pluginName = pluginName
+            node.pluginInfo = pluginInfo
             if let image = node.image {
                 node.imageData = MenuImageEncoder.encode(image, pluginFolder: pluginFolder)
             }
-            prepare(node.children, pluginFolder: pluginFolder, pluginName: pluginName)
+            prepare(node.children, pluginFolder: pluginFolder, pluginName: pluginName, pluginInfo: pluginInfo)
         }
     }
 
     /// 把节点树序列化为 JSON，并为可执行叶子登记 actionId
-    private func serialize(_ nodes: [MenuNode], currentDir: String, selected: [String]) -> [[String: Any]] {
+    private func serialize(_ nodes: [MenuNode], context: FWContext) -> [[String: Any]] {
         nodes.map { node in
             if node.isSeparator { return ["separator": true] }
 
@@ -269,11 +364,11 @@ final class PluginService {
             }
 
             if !node.children.isEmpty {
-                dict["children"] = serialize(node.children, currentDir: currentDir, selected: selected)
+                dict["children"] = serialize(node.children, context: context)
             } else if let action = node.action, node.enabled {
                 dict["actionId"] = registerAction(StoredAction(action: action,
-                                                               currentDir: currentDir,
-                                                               selected: selected,
+                                                               buildRequestId: context.requestId,
+                                                               plugin: node.pluginInfo,
                                                                title: node.title,
                                                                pluginName: node.pluginName))
             }
@@ -314,59 +409,115 @@ final class PluginService {
             guard
                 let data = try? Data(contentsOf: file),
                 let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let actionId = object["actionId"] as? Int,
+                let actionId = object[FWIPC.RequestKey.actionId] as? Int,
                 let stored = actions[actionId]
             else { continue }
 
+            // 动作期上下文：以扩展在 action 中重采样的值为准；读不到时才退回构建期快照
+            let origin = stored.buildRequestId.flatMap { buildOrigins[$0] }
+            guard var actionContext = FWActionContext.resolve(actionRequest: object, origin: origin) else {
+                appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                            summary: "action=\(actionId) 上下文重采样失败且无构建期上下文",
+                                            status: -1,
+                                            output: "contextFallback=snapshot 无可用快照",
+                                            level: FWRunLogLevel.error,
+                                            phase: FWIPC.Phase.action,
+                                            requestId: object[FWIPC.RequestKey.id] as? String))
+                continue
+            }
+            actionContext.plugin = stored.plugin
+            let invocation = ActionInvocation(stored: stored, context: actionContext)
+
+            if actionContext.contextFallback == FWActionContext.Fallback.snapshot {
+                appendActionLog(invocation,
+                                summary: "上下文重采样失败，已退回构建期快照",
+                                status: 0, output: "",
+                                level: FWRunLogLevel.warn)
+            }
+
             // 动作表只在串行队列上读写；执行放到独立队列，避免耗时动作阻塞右键菜单构建
             actionQueue.async { [weak self] in
-                self?.execute(stored)
+                self?.execute(invocation)
             }
         }
     }
 
-    func execute(_ stored: StoredAction) {
+    func execute(_ invocation: ActionInvocation) {
+        let stored = invocation.stored
         switch stored.action {
         case .href(let urlString):
             if let url = URL(string: urlString) {
                 NSWorkspace.shared.open(url)
             }
-            appendRunLog(summary: "href=\(urlString)", status: 0, output: "")
+            appendActionLog(invocation, summary: "href=\(urlString)", status: 0, output: "",
+                            action: "href")
 
         case .bash(let command):
-            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(stored.entry.rawValue)"
+            let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(invocation.context.entry)"
+
+            // 动作期上下文在 processActionRequests 中已由扩展重采样值构造完毕，
+            // 这里只为本次动作生成新的上下文文件，生命周期跟随脚本执行。
+            let scriptContext: FWScriptEnvironment
+            do {
+                scriptContext = try FWContextFile.make(invocation.context)
+            } catch {
+                appendActionLog(invocation, summary: "上下文生成失败 \(summary)",
+                                status: -1, output: error.localizedDescription,
+                                event: FWRunLogEvent.failure,
+                                level: FWRunLogLevel.error,
+                                action: "bash=\(command.path)")
+                if command.notifyOnFailure {
+                    notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                }
+                return
+            }
+            // 终端脚本异步执行，由脚本自删上下文文件；其余路径由 defer 立即回收
+            var handedOffToTerminal = false
+            defer { if !handedOffToTerminal { FWContextFile.remove(scriptContext.fileURL) } }
+
             if let choice = command.terminal, let driver = TerminalDriverRegistry.resolve(choice) {
                 do {
-                    // cd、FW_* 前缀与真实命令都写进一次性脚本，终端只执行该脚本，不显示命令文本
+                    // cd、FW_* 赋值与真实命令都写进一次性脚本，终端只执行该脚本，不显示命令文本
                     let script = try TerminalLaunchScript.make(path: command.path,
                                                                args: command.args,
-                                                               currentDir: stored.currentDir,
-                                                               selected: stored.selected,
-                                                               entry: stored.entry.rawValue)
+                                                               environment: scriptContext.environment,
+                                                               currentDir: scriptContext.cwd,
+                                                               contextFile: scriptContext.fileURL.path)
                     let result: RunResult
                     if let direction = command.split {
                         result = runInTerminalSplit(driver: driver,
                                                     scriptPath: script.path,
-                                                    currentDir: stored.currentDir,
+                                                    currentDir: scriptContext.cwd,
                                                     direction: direction)
                     } else {
                         result = runInTerminal(driver: driver, scriptPath: script.path)
                     }
                     // osascript 失败时脚本尚未执行，立即回收；成功时由脚本自删，超时残留由下次生成时清理
-                    if result.status != 0 { try? FileManager.default.removeItem(at: script) }
+                    if result.status == 0 {
+                        handedOffToTerminal = true
+                    } else {
+                        try? FileManager.default.removeItem(at: script)
+                    }
 
                     let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
-                    appendRunLog(summary: "terminal(\(driver.id))\(splitNote) \(summary)",
-                                 status: result.status,
-                                 output: result.status == 0 ? "已在\(driver.displayName)中打开" : result.output)
+                    appendActionLog(invocation,
+                                    summary: "terminal(\(driver.id))\(splitNote) \(summary)",
+                                    status: result.status,
+                                    output: result.status == 0 ? "已在\(driver.displayName)中打开" : result.output,
+                                    event: FWRunLogEvent.terminal,
+                                    level: result.status == 0 ? FWRunLogLevel.info : FWRunLogLevel.warn,
+                                    action: "terminal(\(driver.id))")
 
                     // 分屏要控制 Finder 与终端两个 App，最常见的失败是自动化授权被拒，没有提示时用户只会看到「点了没反应」
                     if result.status != 0, command.split != nil, command.notifyOnFailure {
                         notifyActionFailure(stored, status: result.status, output: result.output)
                     }
                 } catch {
-                    appendRunLog(summary: "terminal 一次性脚本生成失败 \(summary)", status: -1,
-                                 output: error.localizedDescription)
+                    appendActionLog(invocation, summary: "terminal 一次性脚本生成失败 \(summary)",
+                                    status: -1, output: error.localizedDescription,
+                                    event: FWRunLogEvent.failure,
+                                    level: FWRunLogLevel.error,
+                                    action: "terminal(\(driver.id))")
                     if command.notifyOnFailure {
                         notifyActionFailure(stored, status: -1, output: error.localizedDescription)
                     }
@@ -375,11 +526,40 @@ final class PluginService {
                 // 后台动作不在右键热路径上，不设超时，运行到脚本自行结束（耗时的 AppleScript 等不会被中途杀掉）
                 let result = run(executable: command.path,
                                  args: command.args,
-                                 currentDir: stored.currentDir,
-                                 selected: stored.selected,
-                                 entry: stored.entry,
+                                 context: scriptContext,
                                  timeout: nil)
-                appendRunLog(summary: summary, status: result.status, output: result.output)
+                if result.status == 0, command.finderRename {
+                    do {
+                        try FinderRenameService.begin(output: result.output) { [weak self] error in
+                            guard let self else { return }
+                            if let error {
+                                self.appendActionLog(invocation, summary: "Finder 重命名失败 \(summary)",
+                                                     status: -1, output: error.localizedDescription,
+                                                     event: FWRunLogEvent.failure, level: FWRunLogLevel.error,
+                                                     action: "finderRename")
+                                if command.notifyOnFailure {
+                                    self.notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                                }
+                            } else {
+                                self.appendActionLog(invocation, summary: "Finder 重命名 \(summary)",
+                                                     status: 0, output: "已选中并进入重命名模式",
+                                                     action: "finderRename")
+                            }
+                        }
+                    } catch {
+                        appendActionLog(invocation, summary: "Finder 重命名失败 \(summary)",
+                                        status: -1, output: error.localizedDescription,
+                                        event: FWRunLogEvent.failure, level: FWRunLogLevel.error,
+                                        action: "finderRename")
+                        if command.notifyOnFailure {
+                            notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                        }
+                    }
+                } else {
+                    appendActionLog(invocation, summary: summary, status: result.status, output: result.output,
+                                    level: result.status == 0 ? FWRunLogLevel.info : FWRunLogLevel.warn,
+                                    action: "bash=\(command.path)")
+                }
 
                 if result.status != 0, command.notifyOnFailure {
                     notifyActionFailure(stored, status: result.status, output: result.output)
@@ -388,14 +568,55 @@ final class PluginService {
         }
     }
 
-    /// 后台动作失败：发系统通知，点击打开 run.log
+    /// 构建期日志：把当次请求的 menuKind / target / selected 原值写入 `context`，
+    /// 作为 6.5 三 case 的正式实证数据，不写临时诊断代码
+    private func appendBuildLog(plugin: InstalledPlugin,
+                                pluginContext: FWContext,
+                                summary: String,
+                                status: Int32,
+                                output: String) {
+        appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build,
+                                    summary: summary,
+                                    status: status,
+                                    output: output,
+                                    level: FWRunLogLevel.warn,
+                                    phase: FWIPC.Phase.build,
+                                    requestId: pluginContext.requestId,
+                                    pluginId: plugin.id,
+                                    context: pluginContext))
+    }
+
+    /// 动作期日志统一携带结构化上下文与新鲜度字段，供 6.5 的分栏实证与排障使用
+    private func appendActionLog(_ invocation: ActionInvocation,
+                                 summary: String,
+                                 status: Int32,
+                                 output: String,
+                                 event: String = FWRunLogEvent.action,
+                                 level: String = FWRunLogLevel.info,
+                                 action: String? = nil) {
+        let context = invocation.context
+        appendRunLog(FWRunLogRecord(event: event,
+                                    summary: summary,
+                                    status: status,
+                                    output: output,
+                                    level: level,
+                                    phase: context.phase,
+                                    requestId: context.requestId,
+                                    pluginId: invocation.stored.plugin?.id,
+                                    context: context,
+                                    action: action,
+                                    contextAgeMs: context.contextAgeMs,
+                                    contextFallback: context.contextFallback))
+    }
+
+    /// 后台动作失败：发系统通知，点击打开当日日志首段
     func notifyActionFailure(_ stored: StoredAction, status: Int32, output: String) {
         let name = stored.pluginName.map { "「\($0)」" } ?? ""
         let firstLine = output
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
-        let detail = firstLine.map { String($0.prefix(120)) } ?? "点击查看 run.log"
+        let detail = firstLine.map { String($0.prefix(120)) } ?? "点击查看运行日志"
         let logURL = AppInfo.logFileURL
 
         UserNotifier.notify(title: "⚠️ 插件\(name)「\(stored.title)」执行失败（退出码 \(status)）",
@@ -408,12 +629,11 @@ final class PluginService {
     /// 都绕开「模拟键入」，因此 `cd`、`FW_*` 与真实命令不会出现在屏幕上。
     ///
     /// 用独立 osascript 二进制而非进程内 NSAppleScript，规避 ad-hoc 签名下自动化静默失败；
-    /// 等 osascript 结束再返回，便于把「没有自动化权限」等失败写进 run.log。
+    /// 等 osascript 结束再返回，便于把「没有自动化权限」等失败写进结构化日志。
     private func runInTerminal(driver: TerminalDriver, scriptPath: String) -> RunResult {
         run(executable: "/usr/bin/osascript",
             args: ["-e", driver.launchScript(), scriptPath],
-            currentDir: "",
-            selected: [],
+            context: nil,
             timeout: nil)
     }
 
@@ -428,8 +648,7 @@ final class PluginService {
         return run(executable: "/usr/bin/osascript",
                    args: ["-e", TerminalSplit.appleScript(for: driver),
                           directory, geometry, direction.rawValue, scriptPath],
-                   currentDir: "",
-                   selected: [],
+                   context: nil,
                    timeout: nil)
     }
 
@@ -446,12 +665,12 @@ final class PluginService {
     }
 
     /// 执行可执行文件，返回退出码与合并输出
+    /// - Parameter context: 契约 v2 的脚本环境；传入时注入 `FW_*` 便利视图与 `FW_CONTEXT_FILE`，
+    ///   并以 `context.cwd` 作为工作目录。nil 用于宿主内部的 osascript 调用（不注入插件上下文）。
     /// - Parameter timeout: 超时秒数，超时先 SIGTERM、宽限后 SIGKILL；为 nil 时等待脚本自行结束
     func run(executable: String,
              args: [String],
-             currentDir: String,
-             selected: [String],
-             entry: PluginEntry = .contextMenu,
+             context: FWScriptEnvironment? = nil,
              timeout: TimeInterval?) -> RunResult {
         ensureExecutable(executable)
 
@@ -467,17 +686,12 @@ final class PluginService {
         if environment["LC_ALL"] == nil, environment["LC_CTYPE"] == nil, environment["LANG"] == nil {
             environment["LC_CTYPE"] = "UTF-8"
         }
-        environment["FW_CURRENT_DIR"] = currentDir
-        environment["FW_SELECTED_PATHS"] = selected.joined(separator: "\n")
-        // 插件所在目录，便于目录化插件引用自身携带的资源（如相对图片、辅助脚本）
-        environment["FW_PLUGIN_DIR"] = URL(fileURLWithPath: executable).deletingLastPathComponent().path
-        // 触发方式：contextMenu（右键菜单）/ toolbar（工具栏按钮），插件可据此输出不同菜单
-        environment["FW_ENTRY"] = entry.rawValue
-        process.environment = environment
-
-        if !currentDir.isEmpty {
-            process.currentDirectoryURL = URL(fileURLWithPath: currentDir)
+        // 不默认注入用户 PATH：插件需要 Homebrew 等工具时在自身脚本里显式设定
+        if let context {
+            environment.merge(context.environment) { _, injected in injected }
+            process.currentDirectoryURL = URL(fileURLWithPath: context.cwd)
         }
+        process.environment = environment
 
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -537,33 +751,10 @@ final class PluginService {
 
     // MARK: - 日志
 
-    func appendRunLog(summary: String, status: Int32, output: String) {
-        let timestamp = Self.logDateFormatter.string(from: Date())
-        let snippet = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let line = "[\(timestamp)] \(summary) exit=\(status)\n  output=\(snippet)\n\n"
-        guard let data = line.data(using: .utf8) else { return }
-
-        logQueue.async { [logRotationSize] in
-            let directory = AppSettings.configDirectory
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-
-            let logURL = directory.appendingPathComponent(Self.logFileName)
-
-            // 超过上限时整体轮转：旧日志改名为 run.log.1（覆盖更早的那份），新日志从空文件开始
-            let size = (try? FileManager.default.attributesOfItem(atPath: logURL.path)[.size]) as? Int ?? 0
-            if size > logRotationSize {
-                let rotatedURL = directory.appendingPathComponent(Self.logFileName + ".1")
-                try? FileManager.default.removeItem(at: rotatedURL)
-                try? FileManager.default.moveItem(at: logURL, to: rotatedURL)
-            }
-
-            if let handle = try? FileHandle(forWritingTo: logURL) {
-                handle.seekToEndOfFile()
-                handle.write(data)
-                try? handle.close()
-            } else {
-                try? data.write(to: logURL)
-            }
+    /// 统一日志入口：写入在串行 logQueue 上完成，保持 append-only JSONL 语义
+    func appendRunLog(_ record: FWRunLogRecord) {
+        logQueue.async {
+            FWRunLog.shared.append(record)
         }
     }
 }

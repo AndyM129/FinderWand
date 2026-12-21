@@ -4,7 +4,6 @@
 // 开发版 BundleID
 PRODUCT_BUNDLE_IDENTIFIER = io.github.andym129.dev.finder-wand
 
-// 开发版固定证书签名：避免每次重编译 cdhash 变化导致 TCC 权限反复失效
 DEVELOPMENT_TEAM = 9X349G8KD4
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = Apple Development: andy_m129@163.com (VRLXD5P3P7)

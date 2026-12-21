@@ -19,7 +19,7 @@ final class UpdateInstaller {
 
     private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.update")
 
-    /// 记录「从哪个版本发起的更新」，新版本启动时据此发一条「已更新」通知
+    /// 记录发起更新的 Release 身份；RC 与正式版营销版本相同时仍可区分。
     private let updatedFromKey = "FWUpdatedFromVersion"
 
     /// 更新日志：辅助脚本在 App 退出后运行，输出写到这里便于排查
@@ -67,10 +67,12 @@ final class UpdateInstaller {
         guard let from = UserDefaults.standard.string(forKey: updatedFromKey) else { return }
 
         UserDefaults.standard.removeObject(forKey: updatedFromKey)
-        guard from != AppInfo.shortVersion else { return }
+        let currentIdentity = AppInfo.releaseTag ?? AppInfo.shortVersion
+        guard from != currentIdentity else { return }
+        let fromDisplay = from.hasPrefix("v") ? from : "v\(from)"
 
         UserNotifier.notify(title: "FinderWand 已更新到 v\(AppInfo.shortVersion)",
-                            body: "由 v\(from) 升级完成。")
+                            body: "由 \(fromDisplay) 升级完成。")
     }
 
     // MARK: - 前置检查
@@ -272,7 +274,7 @@ final class UpdateInstaller {
             return
         }
 
-        UserDefaults.standard.set(AppInfo.shortVersion, forKey: updatedFromKey)
+        UserDefaults.standard.set(AppInfo.releaseTag ?? AppInfo.shortVersion, forKey: updatedFromKey)
         UserDefaults.standard.synchronize()
         NSApp.terminate(nil)
     }

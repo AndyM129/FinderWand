@@ -16,14 +16,20 @@ enum AppInfo {
         URL(string: "https://api.github.com/repos/\(repositoryOwner)/\(repositoryName)/releases/latest")!
     }
 
+    /// 测试版用于发现后续 RC，以及同营销版本号的正式版。
+    static var releasesAPI: URL {
+        URL(string: "https://api.github.com/repos/\(repositoryOwner)/\(repositoryName)/releases?per_page=20")!
+    }
+
     /// 插件目录：由 `settings.json` 的 `pluginsDirectory` 决定，缺省为 `~/.config/FinderWandPlugins`
     static var pluginDirectory: URL {
         AppSettings.shared.pluginsDirectory
     }
 
-    /// 运行日志：固定在 App 配置目录，不随插件目录设置漂移
+    /// 运行日志：固定在 App 配置目录的 `logs/`，不随插件目录设置漂移
+    /// 契约 v2 为按天分段的 JSONL，取当日首段供失败提示与通知点击打开
     static var logFileURL: URL {
-        AppSettings.configDirectory.appendingPathComponent("run.log")
+        FWRunLog.currentLogURL
     }
 
     /// 版本号，如 0.1.0
@@ -81,6 +87,7 @@ enum AppInfo {
     /// - 测试版：`v0.1.0-beta-<短哈希>-<时间戳>`（与打包脚本产出的 tag 一致）
     /// - 本地开发：无对应 Release，返回 nil
     static var releaseTag: String? {
+        if let injected = infoValue("FWReleaseTag"), !injected.isEmpty { return injected }
         switch channel {
         case "stable":
             return "v\(shortVersion)"

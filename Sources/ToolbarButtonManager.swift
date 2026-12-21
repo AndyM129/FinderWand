@@ -236,7 +236,7 @@ final class ToolbarButtonManager {
         // 设置 Finder 自定义图标后系统不再补底板，工具栏里只显示图形本身。
         // 自定义图标会写入 resource fork，必须在 codesign 之后设置，否则签名被判含残留而失败。
         if let tinted = Self.tintedImage(glyph: glyph, isDark: isDark) {
-            DispatchQueue.main.sync {
+            _ = DispatchQueue.main.sync {
                 NSWorkspace.shared.setIcon(tinted, forFile: app.path, options: [])
             }
         }

@@ -64,10 +64,7 @@ class FinderSync: FIFinderSync {
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
         let menu = NSMenu(title: "")
 
-        let selected = (FIFinderSyncController.default().selectedItemURLs() ?? []).map { $0.path }
-        let currentDir = currentDirectoryPath()
-
-        guard let items = requestMenuSpec(currentDir: currentDir, selected: selected) else {
+        guard let items = requestMenuSpec(menuKind: Self.menuKindName(menuKind)) else {
             // 无响应/超时：主 App 大概率未启动，给出引导，点击即启动主 App
             let launchItem = NSMenuItem(title: "请先启动 FinderWand（点击启动）",
                                         action: #selector(launchHostApp(_:)),
@@ -96,8 +93,25 @@ class FinderSync: FIFinderSync {
 
     // MARK: - 请求菜单规格
 
+    /// 采集扩展侧可见的上下文原值（DESIGN.md 6.2 / 6.4）
+    /// `menu(for:)` 与该菜单的 action 中调用同一函数，保证 build / action 字段语义一致。
+    /// `selectedItemURLs()` 返回 nil 表示本次读不到采集值；`targetedURL()` 为 nil 是空白右键的正常取值。
+    private static func sampledRequestFields() -> [String: Any] {
+        let controller = FIFinderSyncController.default()
+        let selected = controller.selectedItemURLs()
+
+        return [
+            FWIPC.RequestKey.selected: (selected ?? []).map { $0.path },
+            // 契约 v2：原样保留被 Control-click 的目标，不再只推断成目录
+            FWIPC.RequestKey.target: controller.targetedURL()?.path ?? NSNull(),
+            FWIPC.RequestKey.appearance: Self.isDarkAppearance ? "dark" : "light",
+            FWIPC.RequestKey.optionKey: CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate),
+            FWIPC.RequestKey.resampled: selected != nil
+        ]
+    }
+
     /// 写构建请求、通知主 App、轮询响应，返回菜单项数组
-    private func requestMenuSpec(currentDir: String, selected: [String]) -> [[String: Any]]? {
+    private func requestMenuSpec(menuKind: String) -> [[String: Any]]? {
         let containerData = URL(fileURLWithPath: NSHomeDirectory())
         let requestId = UUID().uuidString
 
@@ -106,11 +120,12 @@ class FinderSync: FIFinderSync {
         let requestURL = requestsDir.appendingPathComponent("\(requestId).json")
         let responseURL = responsesDir.appendingPathComponent("\(requestId).json")
 
-        let request: [String: Any] = [
-            "id": requestId,
-            "currentDir": currentDir,
-            "selected": selected
-        ]
+        // 契约 v2：把 menuKind 与采集原值带过 IPC，供主 App 构造 FWContext
+        var request = Self.sampledRequestFields()
+        request[FWIPC.RequestKey.id] = requestId
+        request[FWIPC.RequestKey.menuKind] = menuKind
+        request[FWIPC.RequestKey.phase] = FWIPC.Phase.build
+        request[FWIPC.RequestKey.entry] = FWIPC.Entry.contextMenu
 
         do {
             try FileManager.default.createDirectory(at: requestsDir, withIntermediateDirectories: true)
@@ -209,36 +224,42 @@ class FinderSync: FIFinderSync {
 
     /// 生成按当前系统深浅色着色的 SF Symbol 图标（禁用项变暗）
     private static func tintedSymbol(_ name: String, accessibilityDescription: String, enabled: Bool, isDark: Bool) -> NSImage? {
-        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: accessibilityDescription) else {
-            return nil
-        }
-
         var color: NSColor = isDark ? .white : .black
         if !enabled {
             // 与置灰标题保持一致：降低不透明度
             color = color.withAlphaComponent(0.35)
         }
 
-        let configuration = NSImage.SymbolConfiguration(paletteColors: [color])
-        let tinted = base.withSymbolConfiguration(configuration) ?? base
+        guard let tinted = MenuItemImage.symbol(named: name,
+                                                accessibilityDescription: accessibilityDescription,
+                                                color: color) else { return nil }
         tinted.isTemplate = false
         return tinted
     }
 
     // MARK: - 执行动作
 
-    /// 点击可执行项：携带 actionId 通知主 App 执行
+    /// 点击可执行项：在该菜单的 action 中重新采集上下文，携带 actionId 通知主 App 执行
+    /// Apple 文档明确 `targetedURL()` / `selectedItemURLs()` 在 `menu(for:)` 或该菜单的 action 中有效。
     @objc func runAction(_ sender: NSMenuItem) {
         let actionId = sender.tag
         guard actionId != 0 else { return }
 
         let containerData = URL(fileURLWithPath: NSHomeDirectory())
         let actionsDir = FWIPC.actionRequestsDirectory(containerDataDirectory: containerData)
+        let requestId = UUID().uuidString
+
+        // 契约 v2：动作期上下文以本次重采样为准，构建期快照只作 fallback（见 DESIGN.md 6.4）
+        var request = Self.sampledRequestFields()
+        request[FWIPC.RequestKey.id] = requestId
+        request[FWIPC.RequestKey.actionId] = actionId
+        request[FWIPC.RequestKey.phase] = FWIPC.Phase.action
+        request[FWIPC.RequestKey.entry] = FWIPC.Entry.contextMenu
 
         do {
             try FileManager.default.createDirectory(at: actionsDir, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: ["actionId": actionId], options: [])
-            try data.write(to: actionsDir.appendingPathComponent("\(UUID().uuidString).json"), options: .atomic)
+            let data = try JSONSerialization.data(withJSONObject: request, options: [])
+            try data.write(to: actionsDir.appendingPathComponent("\(requestId).json"), options: .atomic)
         } catch {
             NSLog("FinderWand 扩展: 写动作请求失败 \(error.localizedDescription)")
             return
@@ -262,12 +283,15 @@ class FinderSync: FIFinderSync {
         }
     }
 
-    /// 推断「当前所在目录」：目标是目录则取目标，否则取其父目录
-    private func currentDirectoryPath() -> String {
-        guard let targeted = FIFinderSyncController.default().targetedURL() else { return "" }
-
-        let isDirectory = (try? targeted.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-        return isDirectory ? targeted.path : targeted.deletingLastPathComponent().path
+    /// `FIMenuKind` → 契约 v2 的 `menuKind` 字符串（与 `DESIGN.md` 6.2 对齐）
+    private static func menuKindName(_ kind: FIMenuKind) -> String {
+        switch kind {
+        case .contextualMenuForItems: return FWIPC.MenuKind.items
+        case .contextualMenuForContainer: return FWIPC.MenuKind.container
+        case .contextualMenuForSidebar: return FWIPC.MenuKind.sidebar
+        case .toolbarItemMenu: return FWIPC.MenuKind.toolbarItemMenu
+        default: return FWIPC.MenuKind.unknown
+        }
     }
 
     /// 发送 Darwin 通知

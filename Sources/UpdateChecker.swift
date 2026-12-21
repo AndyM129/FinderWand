@@ -24,7 +24,7 @@ enum UpdateCheckResult {
     case failed(String)
 }
 
-/// 更新检查：查询 GitHub 最新正式版 Release，与当前版本比对。
+/// 更新检查：正式版只查询最新正式 Release；测试版查询 Release 列表，以便升级到后续 RC 或同版本正式版。
 /// 有新版本时可交给 `UpdateInstaller` 一键下载安装。
 final class UpdateChecker {
 
@@ -59,9 +59,10 @@ final class UpdateChecker {
     private func checkSilently() {
         check { [weak self] result in
             guard let self = self, case let .updateAvailable(update) = result else { return }
-            guard UserDefaults.standard.string(forKey: self.notifiedVersionKey) != update.version else { return }
+            let releaseIdentifier = update.pageURL.absoluteString
+            guard UserDefaults.standard.string(forKey: self.notifiedVersionKey) != releaseIdentifier else { return }
 
-            UserDefaults.standard.set(update.version, forKey: self.notifiedVersionKey)
+            UserDefaults.standard.set(releaseIdentifier, forKey: self.notifiedVersionKey)
             UserNotifier.notify(title: "FinderWand 有新版本 v\(update.version)",
                                 body: "点击查看更新说明，可一键安装。",
                                 action: Self.showUpdateAction)
@@ -70,7 +71,8 @@ final class UpdateChecker {
 
     /// 检查更新，结果回调在主线程
     func check(completion: @escaping (UpdateCheckResult) -> Void) {
-        var request = URLRequest(url: AppInfo.latestReleaseAPI)
+        let api = AppInfo.channel == "beta" ? AppInfo.releasesAPI : AppInfo.latestReleaseAPI
+        var request = URLRequest(url: api)
         request.setValue("FinderWand", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
@@ -88,27 +90,30 @@ final class UpdateChecker {
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let json = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        let errorJSON = object as? [String: Any]
 
         if status == 404 {
-            return .failed("未找到正式版发布。若仓库为私有，请将其设为公开后重试。")
+            return .failed("未找到可用发布。若仓库为私有，请将其设为公开后重试。")
         }
 
         guard (200 ... 299).contains(status) else {
-            let message = (json?["message"] as? String) ?? "HTTP \(status)"
+            let message = (errorJSON?["message"] as? String) ?? "HTTP \(status)"
             return .failed("检查更新失败：\(message)")
         }
 
-        guard let json = json, let tag = json["tag_name"] as? String else {
+        guard let object = object else {
             return .failed("无法解析更新信息")
         }
-
-        let latestVersion = normalizeVersion(tag)
-        let currentVersion = AppInfo.shortVersion
-
-        guard isVersion(latestVersion, newerThan: currentVersion) else {
+        guard let json = UpdateReleaseSelector.select(
+            from: object,
+            currentVersion: AppInfo.shortVersion,
+            currentChannel: AppInfo.channel,
+            currentTag: AppInfo.releaseTag
+        ), let tag = json["tag_name"] as? String else {
             return .upToDate
         }
+        let latestVersion = UpdateReleaseSelector.normalizeVersion(tag)
 
         var notes = (json["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         #if DEBUG
@@ -144,28 +149,4 @@ final class UpdateChecker {
         return result
     }
 
-    /// 归一化版本号：去掉前导 v 与 -beta 等后缀，保留 x.y.z
-    private static func normalizeVersion(_ tag: String) -> String {
-        var value = tag
-        if value.hasPrefix("v") { value.removeFirst() }
-        if let dashIndex = value.firstIndex(of: "-") {
-            value = String(value[..<dashIndex])
-        }
-
-        return value
-    }
-
-    /// 语义化比较：a 是否比 b 新
-    private static func isVersion(_ a: String, newerThan b: String) -> Bool {
-        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
-        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
-
-        for index in 0 ..< max(pa.count, pb.count) {
-            let x = index < pa.count ? pa[index] : 0
-            let y = index < pb.count ? pb[index] : 0
-            if x != y { return x > y }
-        }
-
-        return false
-    }
 }

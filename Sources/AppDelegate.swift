@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ToolbarButtonManager.shared.start()
         // 配置系统通知（设置代理 + 申请权限），确保前台也能弹出横幅
         UserNotifier.shared.configure()
+        ToolbarOptionInterceptor.shared.start()
         // 刚由一键更新换上的新版本：提示已更新
         UpdateInstaller.shared.announceIfUpdated()
         // 首次运行默认开启开机自启

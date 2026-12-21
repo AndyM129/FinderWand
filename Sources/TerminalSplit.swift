@@ -1,6 +1,6 @@
 import AppKit
 
-/// 终端分屏（`split=`）：新开终端窗口，与当前目录所在的 Finder 窗口按方向等分该窗口所在屏幕
+/// 终端窗口布局（`split=`）：新开终端窗口，与当前目录所在的 Finder 窗口分屏或在该窗口所在屏幕居中显示
 ///
 /// 做法沿用 OpenIn 插件 `split_with_iterm` 已验证的思路：
 /// - 按目录找出触发本次操作的 Finder 窗口（它必然在当前桌面），找不到再新开一个；
@@ -28,14 +28,14 @@ enum TerminalSplit {
         return Thread.isMainThread ? compute() : DispatchQueue.main.sync(execute: compute)
     }
 
-    /// 生成分屏 AppleScript：公共部分 + 终端驱动自己的片段
-    /// 参数（osascript argv）：1 目标目录、2 屏幕区域（见 `screenGeometry`）、3 方向、4 一次性脚本路径
+    /// 生成终端窗口布局 AppleScript：公共部分 + 终端驱动自己的片段
+    /// 参数（osascript argv）：1 目标目录、2 屏幕区域（见 `screenGeometry`）、3 布局、4 一次性脚本路径
     /// 新增终端只需实现 `TerminalDriver.splitScript()`，本文件不感知具体终端
     static func appleScript(for driver: TerminalDriver) -> String {
         commonScript + "\n" + driver.splitScript() + "\nend run\n"
     }
 
-    /// 公共部分：解析参数、定位 Finder 窗口、计算两块区域、摆放 Finder 窗口
+    /// 公共部分：解析参数、定位 Finder 窗口、计算窗口区域；分屏时摆放 Finder 窗口
     private static let commonScript = """
     -- 两组 bounds 是否足够接近：终端按字符网格取整，宽高会有几像素误差，需要容差
     on nearBounds(a, b, tol)
@@ -78,12 +78,14 @@ enum TerminalSplit {
                     end if
                 end try
             end repeat
-            if finderId is missing value then
+            -- 居中终端不应触碰 Finder；找不到目标窗口时只借前台窗口定位当前屏幕。
+            if finderId is missing value and direction is "center" then
+                set finderId to id of front Finder window
+            else if finderId is missing value then
                 set finderId to id of (make new Finder window to (POSIX file targetDir as alias))
             end if
             -- 用窗口 id 引用：按序号引用在调整层级后会指向别的窗口
             set finderWindow to Finder window id finderId
-            set index of finderWindow to 1
             set fb to bounds of finderWindow
         end tell
 
@@ -104,7 +106,18 @@ enum TerminalSplit {
         set H to item 4 of scr
 
         -- vertical：上下分屏，Finder 在上；horizontal：左右分屏，Finder 在左
-        if direction is "horizontal" then
+        -- center：终端在当前屏幕居中，优先取可用高度的 80%，保持 3:2 宽高比
+        if direction is "center" then
+            set termH to (H * 4) div 5
+            set termW to (termH * 3) div 2
+            if termW > W then
+                set termW to W
+                set termH to (termW * 2) div 3
+            end if
+            set termLeft to L + ((W - termW) div 2)
+            set termTop to T + ((H - termH) div 2)
+            set termBounds to {termLeft, termTop, termLeft + termW, termTop + termH}
+        else if direction is "horizontal" then
             set halfW to W div 2
             set finderBounds to {L, T, L + halfW, T + H}
             set termBounds to {L + halfW, T, L + W, T + H}
@@ -114,9 +127,11 @@ enum TerminalSplit {
             set termBounds to {L, T + halfH, L + W, T + H}
         end if
 
-        tell application id "com.apple.finder"
-            set bounds of finderWindow to finderBounds
-        end tell
+        if direction is not "center" then
+            tell application id "com.apple.finder"
+                set bounds of finderWindow to finderBounds
+            end tell
+        end if
     """
 
 }

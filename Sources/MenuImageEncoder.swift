@@ -53,9 +53,18 @@ enum MenuImageEncoder {
         return fileURL
     }
 
-    /// 缩放到菜单尺寸（2x 像素）并编码为 PNG base64
+    /// 等比缩放到菜单尺寸边界（2x 像素）并编码为 PNG base64
     private static func pngBase64(_ image: NSImage) -> String? {
         let pixels = Int(side * 2)
+        let sourceSize = image.size
+        guard sourceSize.width > 0, sourceSize.height > 0 else { return nil }
+
+        let scale = min(CGFloat(pixels) / sourceSize.width, CGFloat(pixels) / sourceSize.height)
+        let drawSize = NSSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
+        let drawRect = NSRect(x: (CGFloat(pixels) - drawSize.width) / 2,
+                              y: (CGFloat(pixels) - drawSize.height) / 2,
+                              width: drawSize.width,
+                              height: drawSize.height)
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
                                          pixelsWide: pixels,
                                          pixelsHigh: pixels,
@@ -69,7 +78,7 @@ enum MenuImageEncoder {
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        image.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels),
+        image.draw(in: drawRect,
                    from: .zero,
                    operation: .copy,
                    fraction: 1.0)

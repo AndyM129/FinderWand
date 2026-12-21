@@ -20,6 +20,9 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      # RC tag 与 App 内构建时间统一使用项目维护者当前时区。
+      TZ: Asia/Shanghai
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -99,13 +102,19 @@ jobs:
       # 更新说明取自 CHANGELOG.md 对应版本一节，App 内「软件更新」窗口会显示它
       - name: Release notes
         run: |
-          ./scripts/release-notes.sh "${{ steps.meta.outputs.version }}" > .build/release-notes.md
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            ./scripts/release-notes.sh unreleased > .build/release-notes.md
+          else
+            ./scripts/release-notes.sh "${{ steps.meta.outputs.version }}" > .build/release-notes.md
+          fi
           echo "---- release notes ----"; cat .build/release-notes.md
 
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
+          # workflow_dispatch 的新 tag 必须绑定本次构建提交；否则 GitHub 会默认指向仓库默认分支。
+          target_commitish: ${{ github.sha }}
           name: ${{ steps.meta.outputs.tag }}
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           body_path: .build/release-notes.md

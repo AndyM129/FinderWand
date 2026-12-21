@@ -9,6 +9,10 @@ final class ToolbarActionHandler: NSObject {
 
     static let shared = ToolbarActionHandler()
 
+    func handleInterceptedOptionClick(pluginID: String) {
+        handleClick(pluginID: pluginID, forceMenu: true)
+    }
+
     /// 启动器发出的分布式通知名，object 为插件 id；与 `ToolbarLauncher/main.swift` 保持一致
     static var notificationName: Notification.Name {
         Notification.Name((Bundle.main.bundleIdentifier ?? "") + ".toolbar")
@@ -17,31 +21,25 @@ final class ToolbarActionHandler: NSObject {
     /// 宿主未运行时，启动器拉起宿主所带的启动参数名（`-FWToolbarPluginID <id>`）
     static let launchArgumentKey = "FWToolbarPluginID"
 
+    /// 宿主未运行时，启动器拉起宿主所带的 Option 修饰键参数名
+    static let launchOptionArgumentKey = "FWToolbarOptionKey"
+
+    /// 宿主已运行时，启动器经分布式通知传递 Option 修饰键的 userInfo 键
+    static let optionKeyUserInfoKey = "optionKey"
+
     /// 工具栏场景运行插件的超时（秒）：不在右键菜单的 2.5s 等待链路上，放宽到 5s
     private let buildTimeout: TimeInterval = 5
 
-    /// 读取 Finder 当前窗口目录与选中项：第一行是目录，其余每行一个选中项
-    /// 最前窗口没有对应目录（如「最近使用」、搜索结果）时取桌面。
-    private static let finderContextScript = """
-    tell application id "com.apple.finder"
-        set out to ""
-        try
-            if (count of Finder windows) > 0 then
-                set out to POSIX path of (target of Finder window 1 as alias)
-            end if
-        end try
-        if out is "" then set out to POSIX path of (desktop as alias)
-        try
-            repeat with x in (selection as alias list)
-                set out to out & linefeed & POSIX path of x
-            end repeat
-        end try
-        return out
-    end tell
-    """
+    /// 一次工具栏点击的来源信息：上下文、插件信息与插件运行起点（菜单构建时刻）
+    private struct ToolbarOrigin {
+        let context: FWContext
+        let plugin: FWContext.PluginInfo?
+        let pluginName: String
+        let builtAt: Date
+    }
 
     /// 当前弹出菜单对应的上下文（菜单项点击时取用）
-    private var popupContext: (currentDir: String, selected: [String], pluginName: String)?
+    private var popupContext: ToolbarOrigin?
 
     /// 开始监听启动器通知，并处理「宿主由启动器拉起」时带来的那次点击
     func start() {
@@ -52,25 +50,41 @@ final class ToolbarActionHandler: NSObject {
                                                             suspensionBehavior: .deliverImmediately)
 
         if let pluginID = UserDefaults.standard.string(forKey: Self.launchArgumentKey), !pluginID.isEmpty {
-            handleClick(pluginID: pluginID)
+            handleClick(pluginID: pluginID, forceMenu: UserDefaults.standard.bool(forKey: Self.launchOptionArgumentKey))
         }
     }
 
     @objc private func handleNotification(_ notification: Notification) {
         guard let pluginID = notification.object as? String, !pluginID.isEmpty else { return }
 
-        handleClick(pluginID: pluginID)
+        let forceMenu = (notification.userInfo?[Self.optionKeyUserInfoKey] as? NSNumber)?.boolValue ?? false
+        if forceMenu && !ToolbarOptionInterceptor.shared.ensureReadyForOptionClick() {
+            return
+        }
+        handleClick(pluginID: pluginID, forceMenu: forceMenu)
     }
 
     // MARK: - 点击处理
 
-    private func handleClick(pluginID: String) {
+    private func handleClick(pluginID: String, forceMenu: Bool) {
         guard let plugin = PluginService.shared.installedPlugins().first(where: { $0.id == pluginID }) else {
             UserNotifier.notify(title: "FinderWand", body: "⚠️ 未找到插件「\(pluginID)」，可在菜单栏「Finder 工具栏」中移除该按钮")
             return
         }
 
         let name = plugin.metadata.title ?? plugin.id
+        // 契约 v2：旧契约插件点击时明确告知升级方式，不静默无反应
+        if let rejection = plugin.metadata.schemaRejection(pluginID: plugin.id) {
+            PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                            summary: "toolbar plugin=\(plugin.id) 契约版本不受支持",
+                                                            status: -1,
+                                                            output: rejection,
+                                                            level: FWRunLogLevel.error,
+                                                            phase: FWIPC.Phase.action,
+                                                            pluginId: plugin.id))
+            UserNotifier.notify(title: "⚠️ 插件「\(name)」契约不兼容", body: rejection)
+            return
+        }
         guard plugin.metadata.enabled else {
             UserNotifier.notify(title: "FinderWand", body: "插件「\(name)」已停用，可在菜单栏「已安装插件」中启用")
             return
@@ -82,64 +96,132 @@ final class ToolbarActionHandler: NSObject {
 
         // 读 Finder、跑插件都是阻塞调用，放到后台；弹菜单回主线程
         PluginService.shared.actionQueue.async {
-            self.buildAndRun(plugin: plugin, name: name)
+            self.buildAndRun(plugin: plugin, name: name, forceMenu: forceMenu)
         }
     }
 
-    private func buildAndRun(plugin: PluginService.InstalledPlugin, name: String) {
+    private func buildAndRun(plugin: PluginService.InstalledPlugin, name: String, forceMenu: Bool) {
         let service = PluginService.shared
+        let builtAt = Date()
         let context = readFinderContext()
         if let error = context.error {
-            service.appendRunLog(summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败", status: -1, output: error)
+            service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                summary: "toolbar plugin=\(plugin.id) 读取 Finder 当前窗口失败",
+                                                status: -1, output: error,
+                                                level: FWRunLogLevel.error,
+                                                phase: FWIPC.Phase.build,
+                                                pluginId: plugin.id))
             UserNotifier.notify(title: "⚠️ 读取 Finder 当前窗口失败",
                                 body: "请在「系统设置 › 隐私与安全性 › 自动化」中允许 FinderWand 控制「访达」",
                                 openURL: AppInfo.logFileURL)
             return
         }
 
+        // 契约 v2：工具栏入口与右键不同源，上下文来自 AppleScript 读取的最前 Finder 窗口，
+        // 记为 menuKind=toolbar 并置 windowDir；结构化信息由 FW_CONTEXT_FILE 传递
+        guard let baseContext = toolbarContext(currentDir: context.currentDir,
+                                               selected: context.selected,
+                                               optionKey: forceMenu) else { return }
+        let pluginInfo = FWContext.PluginInfo(
+            id: plugin.id,
+            version: plugin.metadata.version,
+            dir: plugin.entryURL.deletingLastPathComponent().path
+        )
+        var pluginContext = baseContext
+        pluginContext.plugin = pluginInfo
+
+        let scriptContext: FWScriptEnvironment
+        do {
+            scriptContext = try FWContextFile.make(pluginContext)
+        } catch {
+            service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.failure,
+                                                summary: "toolbar plugin=\(plugin.id) 上下文生成失败",
+                                                status: -1, output: error.localizedDescription,
+                                                level: FWRunLogLevel.error,
+                                                phase: FWIPC.Phase.build,
+                                                requestId: baseContext.requestId,
+                                                pluginId: plugin.id,
+                                                context: pluginContext))
+            UserNotifier.notify(title: "⚠️ 插件「\(name)」上下文生成失败",
+                                body: "点击查看运行日志", openURL: AppInfo.logFileURL)
+            return
+        }
+        defer { FWContextFile.remove(scriptContext.fileURL) }
+
         let result = service.run(executable: plugin.entryURL.path,
-                                 args: [context.currentDir] + context.selected,
-                                 currentDir: context.currentDir,
-                                 selected: context.selected,
-                                 entry: .toolbar,
+                                 args: [],
+                                 context: scriptContext,
                                  timeout: buildTimeout)
         let logURL = AppInfo.logFileURL
         if result.timedOut || result.status != 0 {
             let reason = result.timedOut ? "执行超时" : "执行失败，退出码 \(result.status)"
-            service.appendRunLog(summary: "toolbar plugin=\(plugin.id) \(reason)", status: result.status, output: result.output)
-            UserNotifier.notify(title: "⚠️ 插件「\(name)」\(reason)", body: "点击查看 run.log", openURL: logURL)
+            service.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build,
+                                                summary: "toolbar plugin=\(plugin.id) \(reason)",
+                                                status: result.status, output: result.output,
+                                                level: FWRunLogLevel.warn,
+                                                phase: FWIPC.Phase.build,
+                                                requestId: baseContext.requestId,
+                                                pluginId: plugin.id,
+                                                context: pluginContext))
+            UserNotifier.notify(title: "⚠️ 插件「\(name)」\(reason)", body: "点击查看运行日志", openURL: logURL)
             return
         }
 
         let nodes = PluginOutputParser.parse(result.output)
-        service.prepare(nodes, pluginFolder: plugin.entryURL.deletingLastPathComponent(), pluginName: name)
+        service.prepare(nodes,
+                        pluginFolder: plugin.entryURL.deletingLastPathComponent(),
+                        pluginName: name,
+                        pluginInfo: pluginInfo)
 
-        switch ToolbarResolution(nodes) {
+        let origin = ToolbarOrigin(context: baseContext, plugin: pluginInfo, pluginName: name, builtAt: builtAt)
+
+        switch ToolbarResolution(nodes, preferPrimary: !forceMenu, forceMenu: forceMenu) {
         case .none:
             UserNotifier.notify(title: "FinderWand", body: "插件「\(name)」当前没有可用的操作")
 
         case .execute(let node):
-            run(node, currentDir: context.currentDir, selected: context.selected, pluginName: name)
+            run(node, origin: origin)
 
         case .menu(let items):
             DispatchQueue.main.async {
-                self.popUpMenu(items, currentDir: context.currentDir, selected: context.selected, pluginName: name)
+                self.popUpMenu(items, origin: origin)
             }
         }
     }
 
-    /// 以工具栏触发方式执行菜单项
-    private func run(_ node: MenuNode, currentDir: String, selected: [String], pluginName: String) {
+    /// 工具栏入口的上下文：windowDir 来自 AppleScript 读到的最前 Finder 窗口
+    private func toolbarContext(currentDir: String, selected: [String], optionKey: Bool) -> FWContext? {
+        let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle")?.lowercased() == "dark"
+        let request: [String: Any] = [
+            FWIPC.RequestKey.id: UUID().uuidString,
+            FWIPC.RequestKey.selected: selected,
+            FWIPC.RequestKey.menuKind: FWIPC.MenuKind.toolbar,
+            FWIPC.RequestKey.target: NSNull(),
+            FWIPC.RequestKey.windowDir: currentDir,
+            FWIPC.RequestKey.phase: FWIPC.Phase.build,
+            FWIPC.RequestKey.entry: FWIPC.Entry.toolbar,
+            FWIPC.RequestKey.appearance: isDark ? "dark" : "light",
+            FWIPC.RequestKey.optionKey: optionKey
+        ]
+        return FWContext(request: request)
+    }
+
+    /// 以工具栏触发方式执行菜单项：点击时已读过 Finder 上下文，直接标 `phase=action`
+    private func run(_ node: MenuNode, origin: ToolbarOrigin) {
         guard let action = node.action else { return }
 
+        var actionContext = origin.context
+        actionContext.plugin = origin.plugin
+        actionContext = FWActionContext.toolbar(context: actionContext, builtAt: origin.builtAt)
+
         let stored = PluginService.StoredAction(action: action,
-                                                currentDir: currentDir,
-                                                selected: selected,
-                                                entry: .toolbar,
-                                                title: node.title,
-                                                pluginName: pluginName)
+                                               buildRequestId: nil,
+                                               plugin: origin.plugin,
+                                               title: node.title,
+                                               pluginName: origin.pluginName)
+        let invocation = PluginService.ActionInvocation(stored: stored, context: actionContext)
         PluginService.shared.actionQueue.async {
-            PluginService.shared.execute(stored)
+            PluginService.shared.execute(invocation)
         }
     }
 
@@ -147,32 +229,23 @@ final class ToolbarActionHandler: NSObject {
 
     private func readFinderContext() -> (currentDir: String, selected: [String], error: String?) {
         let result = PluginService.shared.run(executable: "/usr/bin/osascript",
-                                              args: ["-e", Self.finderContextScript],
-                                              currentDir: "",
-                                              selected: [],
+                                              args: ["-l", "JavaScript", "-e", FinderToolbarContextBridge.script],
+                                              context: nil,
                                               timeout: 10)
         guard result.status == 0 else {
             return ("", [], result.output.isEmpty ? "osascript 退出码 \(result.status)" : result.output)
         }
 
-        let lines = result.output
-            .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            // 目录统一去掉尾部斜杠（根目录除外），与右键菜单传入的格式一致
-            .map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-
-        guard let currentDir = lines.first else {
-            return ("", [], "未读到 Finder 当前目录")
+        guard let sample = FinderToolbarContextBridge.decode(result.output) else {
+            return ("", [], "Finder 返回了无法解析的上下文 JSON")
         }
-
-        return (currentDir, Array(lines.dropFirst()), nil)
+        return (sample.currentDir, sample.selected, nil)
     }
 
     // MARK: - 弹出菜单
 
-    private func popUpMenu(_ nodes: [MenuNode], currentDir: String, selected: [String], pluginName: String) {
-        popupContext = (currentDir, selected, pluginName)
+    private func popUpMenu(_ nodes: [MenuNode], origin: ToolbarOrigin) {
+        popupContext = origin
         let menu = NSMenu()
         menu.autoenablesItems = false
         append(nodes, to: menu)
@@ -192,18 +265,11 @@ final class ToolbarActionHandler: NSObject {
 
         // 先等启动器退出：启动器退出时系统可能把焦点交还 Finder，菜单会随之关闭
         whenLaunchersExited {
-            NSApp.activate(ignoringOtherApps: true)
-            anchor.makeKeyAndOrderFront(nil)
+            anchor.orderFrontRegardless()
 
-            // 等激活完成再弹：激活是异步的，未完成时弹出的菜单会随激活过程关闭
-            self.whenActive {
-                let chosen = menu.popUp(positioning: nil, at: .zero, in: anchor.contentView)
-                anchor.orderOut(nil)
-                if !chosen {
-                    // 未选择任何项时把焦点还给 Finder
-                    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
-                }
-            }
+            // 保持 Finder 为前台应用，避免 Option 点击触发 Finder 标签关闭。
+            let chosen = menu.popUp(positioning: nil, at: .zero, in: anchor.contentView)
+            anchor.orderOut(nil)
         }
     }
 
@@ -216,19 +282,6 @@ final class ToolbarActionHandler: NSObject {
                 $0.bundleIdentifier?.hasPrefix(prefix) == true
             }
             if !running || Date() > deadline {
-                body()
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: check)
-            }
-        }
-        check()
-    }
-
-    /// 本 App 激活完成（或最多等 1s）后在主线程执行
-    private func whenActive(_ body: @escaping () -> Void) {
-        let deadline = Date().addingTimeInterval(1)
-        func check() {
-            if NSApp.isActive || Date() > deadline {
                 body()
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: check)
@@ -259,24 +312,15 @@ final class ToolbarActionHandler: NSObject {
                 item.representedObject = node
             }
 
-            // 在菜单项的动作、子菜单和图标配置完成后再设置 attributedTitle，避免后续 AppKit 配置覆盖字体样式。
-            applyFontStyle(node.fontStyle, to: item, enabled: node.enabled)
-
+            if node.fontStyle == "bold" {
+                let color: NSColor = node.enabled ? .labelColor : .disabledControlTextColor
+                item.attributedTitle = NSAttributedString(string: node.title, attributes: [
+                    .font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize),
+                    .foregroundColor: color
+                ])
+            }
             menu.addItem(item)
         }
-    }
-
-    /// 应用插件声明的工具栏菜单文字样式。禁用提示项使用次要标签色，保持 macOS 菜单的提示语义。
-    private func applyFontStyle(_ style: String?, to item: NSMenuItem, enabled: Bool) {
-        guard style == "bold" else { return }
-
-        let color: NSColor = enabled ? .labelColor : .secondaryLabelColor
-        let title = NSMutableAttributedString(string: item.title)
-        title.addAttributes([
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .bold),
-            .foregroundColor: color
-        ], range: NSRange(location: 0, length: title.length))
-        item.attributedTitle = title
     }
 
     /// 菜单项图标：`image=` 原样显示，`sfimage=` 按模板图随明暗模式着色
@@ -288,7 +332,8 @@ final class ToolbarActionHandler: NSObject {
             return image
         }
 
-        if let name = node.sfimage, let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) {
+        if let name = node.sfimage,
+           let image = MenuItemImage.symbol(named: name, accessibilityDescription: nil) {
             image.isTemplate = true
             return image
         }
@@ -297,8 +342,8 @@ final class ToolbarActionHandler: NSObject {
     }
 
     @objc private func menuItemClicked(_ sender: NSMenuItem) {
-        guard let node = sender.representedObject as? MenuNode, let context = popupContext else { return }
+        guard let node = sender.representedObject as? MenuNode, let origin = popupContext else { return }
 
-        run(node, currentDir: context.currentDir, selected: context.selected, pluginName: context.pluginName)
+        run(node, origin: origin)
     }
 }
