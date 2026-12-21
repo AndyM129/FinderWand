@@ -78,14 +78,16 @@ class SettingsPageViewController: NSViewController {
     }
 
     @discardableResult
-    func addCard(title: String, subtitle: String, control: NSView? = nil) -> NSView {
+    func addCard(title: String, subtitle: String, control: NSView? = nil,
+                 subtitleLines: Int = 1, onClick: (() -> Void)? = nil) -> NSView {
         if currentGroup == nil { addSection("") }
         guard let group = currentGroup else { return NSView() }
         if !group.arrangedSubviews.isEmpty { addSeparator(to: group) }
 
-        let card = NSView()
+        let card = SettingsCardView()
+        card.onClick = onClick
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.heightAnchor.constraint(equalToConstant: 74).isActive = true
+        card.heightAnchor.constraint(equalToConstant: subtitleLines > 1 ? 86 : 74).isActive = true
 
         let titleLabel = SettingsLabel(title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -93,8 +95,14 @@ class SettingsPageViewController: NSViewController {
         let subtitleLabel = SettingsLabel(subtitle)
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = SettingsTheme.secondaryText
-        subtitleLabel.lineBreakMode = .byTruncatingMiddle
+        subtitleLabel.usesSingleLineMode = subtitleLines == 1
+        subtitleLabel.maximumNumberOfLines = subtitleLines
+        subtitleLabel.lineBreakMode = subtitleLines == 1 ? .byTruncatingMiddle : .byTruncatingTail
         subtitleLabel.cell?.truncatesLastVisibleLine = true
+        if subtitleLines > 1 {
+            subtitleLabel.cell?.wraps = true
+            subtitleLabel.cell?.isScrollable = false
+        }
 
         let copy = NSStackView(views: [titleLabel, subtitleLabel])
         copy.orientation = .vertical
@@ -170,6 +178,21 @@ private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+private final class SettingsCardView: NSView {
+    var onClick: (() -> Void)?
+
+    override func mouseUp(with event: NSEvent) {
+        guard onClick != nil else { return super.mouseUp(with: event) }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        onClick?()
+    }
+
+    override func resetCursorRects() {
+        if onClick != nil { addCursorRect(bounds, cursor: .pointingHand) }
+    }
+}
+
 /// 设置页中的普通说明文字只用于展示，不进入文本选择或编辑状态。
 final class SettingsLabel: NSTextField {
     init(_ text: String) {
@@ -191,10 +214,11 @@ final class SettingsLabel: NSTextField {
 
 final class PluginsSettingsViewController: SettingsPageViewController {
     private let actions: SettingsActions
-    private var pluginsByPath: [String: PluginService.InstalledPlugin] = [:]
+    private let onSelectPlugin: (PluginService.InstalledPlugin) -> Void
 
-    init(actions: SettingsActions) {
+    init(actions: SettingsActions, onSelectPlugin: @escaping (PluginService.InstalledPlugin) -> Void) {
         self.actions = actions
+        self.onSelectPlugin = onSelectPlugin
         super.init(nibName: nil, bundle: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(refresh),
                                                name: MenuBarController.pluginsDidChangeNotification, object: nil)
@@ -213,7 +237,6 @@ final class PluginsSettingsViewController: SettingsPageViewController {
                 control: buttons([("新建", #selector(newPlugin)), ("GitHub", #selector(installGitHub)), ("本地目录", #selector(installDirectory))]))
 
         let plugins = PluginService.shared.installedPlugins()
-        pluginsByPath = Dictionary(uniqueKeysWithValues: plugins.map { ($0.entryURL.path, $0) })
         addSection("已安装插件（\(plugins.count)）")
         if plugins.isEmpty {
             addCard(title: "暂无插件", subtitle: "通过上方“新建”、“GitHub”或“本地目录”添加插件。")
@@ -223,7 +246,10 @@ final class PluginsSettingsViewController: SettingsPageViewController {
             let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
             let status = metadata.schemaRejection(pluginID: plugin.id) == nil ? version : "需升级到 v2 契约"
             let description = metadata.pluginDescription.map { " · \($0)" } ?? ""
-            addCard(title: metadata.title ?? plugin.id, subtitle: "\(status) · \(plugin.id)\(description)", control: pluginControls(plugin))
+            addCard(title: metadata.title ?? plugin.id,
+                    subtitle: "\(status) · \(plugin.id)\(description)",
+                    control: pluginControls(plugin),
+                    subtitleLines: 2) { [weak self] in self?.onSelectPlugin(plugin) }
         }
     }
 
@@ -233,66 +259,12 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         toggle.target = self
         toggle.action = #selector(togglePlugin(_:))
         toggle.identifier = NSUserInterfaceItemIdentifier(plugin.entryURL.path)
-
-        let more = NSPopUpButton(frame: .zero, pullsDown: true)
-        more.addItem(withTitle: "管理")
-        addMenuItem("查看详情", action: #selector(showDetail(_:)), plugin: plugin, to: more)
-        addMenuItem("在 Finder 中显示", action: #selector(revealPlugin(_:)), plugin: plugin, to: more)
-        addMenuItem("导出 ZIP…", action: #selector(exportPlugin(_:)), plugin: plugin, to: more)
-        if plugin.metadata.entries.contains(.toolbar) {
-            more.menu?.addItem(.separator())
-            if ToolbarButtonManager.shared.button(for: plugin.id) == nil {
-                addMenuItem("生成工具栏按钮", action: #selector(generateToolbarButton(_:)), plugin: plugin, to: more)
-            } else {
-                addMenuItem("重新生成工具栏按钮", action: #selector(generateToolbarButton(_:)), plugin: plugin, to: more)
-                addMenuItem("移除工具栏按钮", action: #selector(removeToolbarButton(_:)), plugin: plugin, to: more)
-            }
-        }
-        more.menu?.addItem(.separator())
-        addMenuItem("卸载…", action: #selector(uninstallPlugin(_:)), plugin: plugin, to: more)
-        more.controlSize = .regular
-        more.bezelStyle = .rounded
-
-        let stack = NSStackView(views: [more, toggle])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 10
-        return stack
-    }
-
-    private func addMenuItem(_ title: String, action: Selector, plugin: PluginService.InstalledPlugin, to popup: NSPopUpButton) {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = self
-        item.representedObject = plugin.entryURL.path
-        popup.menu?.addItem(item)
-    }
-
-    private func plugin(from sender: Any?) -> PluginService.InstalledPlugin? {
-        guard let path = (sender as? NSMenuItem)?.representedObject as? String else { return nil }
-        return pluginsByPath[path]
+        return toggle
     }
 
     @objc private func newPlugin() { actions.newPlugin() }
     @objc private func installGitHub() { actions.installFromGitHub() }
     @objc private func installDirectory() { actions.installFromDirectory() }
-    @objc private func showDetail(_ sender: NSMenuItem) { plugin(from: sender).map(actions.showPluginDetail) }
-    @objc private func revealPlugin(_ sender: NSMenuItem) {
-        guard let plugin = plugin(from: sender) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([plugin.entryURL.deletingLastPathComponent()])
-    }
-    @objc private func exportPlugin(_ sender: NSMenuItem) {
-        guard let plugin = plugin(from: sender) else { return }
-        actions.exportPlugin(plugin.entryURL.deletingLastPathComponent())
-    }
-    @objc private func uninstallPlugin(_ sender: NSMenuItem) {
-        guard let plugin = plugin(from: sender) else { return }
-        actions.uninstallPlugin(plugin.entryURL.deletingLastPathComponent())
-    }
-    @objc private func generateToolbarButton(_ sender: NSMenuItem) { plugin(from: sender).map(actions.generateToolbarButton) }
-    @objc private func removeToolbarButton(_ sender: NSMenuItem) {
-        guard let plugin = plugin(from: sender) else { return }
-        actions.removeToolbarButton(plugin)
-        }
 
     @objc private func openPluginDirectory() {
         try? FileManager.default.createDirectory(at: AppInfo.pluginDirectory, withIntermediateDirectories: true)
@@ -311,6 +283,65 @@ final class PluginsSettingsViewController: SettingsPageViewController {
             NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
         }
     }
+}
+
+final class PluginDetailSettingsViewController: SettingsPageViewController {
+    private let plugin: PluginService.InstalledPlugin
+    private let actions: SettingsActions
+
+    init(plugin: PluginService.InstalledPlugin, actions: SettingsActions) {
+        self.plugin = plugin
+        self.actions = actions
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func buildContent() {
+        let metadata = plugin.metadata
+        addSection("插件信息")
+        addCard(title: "版本", subtitle: metadata.version.map { "v\($0)" } ?? "未标注")
+        addCard(title: "ID", subtitle: plugin.id)
+        addCard(title: "契约状态", subtitle: metadata.schemaRejection(pluginID: plugin.id) ?? "兼容 schema: 2", subtitleLines: 2)
+        if let author = metadata.author { addCard(title: "作者", subtitle: author) }
+        if !metadata.tags.isEmpty { addCard(title: "标签", subtitle: metadata.tags.joined(separator: ", ")) }
+        if let description = metadata.pluginDescription { addCard(title: "简介", subtitle: description, subtitleLines: 2) }
+
+        addSection("操作")
+        let toggle = NSSwitch()
+        toggle.state = metadata.enabled ? .on : .off
+        toggle.target = self
+        toggle.action = #selector(toggleEnabled(_:))
+        addCard(title: "启用插件", subtitle: "停用后不会出现在 Finder 右键菜单或工具栏执行中。", control: toggle)
+        addCard(title: "插件文件", subtitle: plugin.entryURL.deletingLastPathComponent().path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
+                control: buttons([("在 Finder 中显示", #selector(reveal)), ("导出 ZIP", #selector(exportZip))]))
+        if plugin.metadata.entries.contains(.toolbar) {
+            let hasButton = ToolbarButtonManager.shared.button(for: plugin.id) != nil
+            let items: [(String, Selector)] = hasButton
+                ? [("重新生成", #selector(generateToolbar)), ("移除", #selector(removeToolbar))]
+                : [("生成", #selector(generateToolbar))]
+            addCard(title: "Finder 工具栏", subtitle: hasButton ? "已生成按钮。按住 ⌘ 可拖入或拖出 Finder 工具栏。" : "尚未生成按钮。",
+                    control: buttons(items), subtitleLines: 2)
+        }
+        addCard(title: "卸载插件", subtitle: "插件文件夹会移到废纸篓，并同步移除失效的工具栏按钮。",
+                control: button("卸载…", action: #selector(uninstall)), subtitleLines: 2)
+    }
+
+    @objc private func toggleEnabled(_ sender: NSSwitch) {
+        let succeeded = PluginMetadataStore.setEnabled(sender.state == .on, forEntry: plugin.entryURL)
+        if succeeded {
+            NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
+        } else {
+            sender.state = sender.state == .on ? .off : .on
+            NSSound.beep()
+        }
+    }
+
+    @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([plugin.entryURL.deletingLastPathComponent()]) }
+    @objc private func exportZip() { actions.exportPlugin(plugin.entryURL.deletingLastPathComponent()) }
+    @objc private func generateToolbar() { actions.generateToolbarButton(plugin) }
+    @objc private func removeToolbar() { actions.removeToolbarButton(plugin) }
+    @objc private func uninstall() { actions.uninstallPlugin(plugin.entryURL.deletingLastPathComponent()) }
 }
 
 final class PermissionsSettingsViewController: SettingsPageViewController {

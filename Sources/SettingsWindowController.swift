@@ -29,7 +29,7 @@ final class SettingsWindowController: NSWindowController {
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 780, height: 540)
         configureWindowContent()
-        show(page: .general, recordHistory: false)
+        show(route: .page(.general), recordHistory: false)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -49,7 +49,7 @@ final class SettingsWindowController: NSWindowController {
         divider.layer?.backgroundColor = SettingsTheme.divider.cgColor
         divider.translatesAutoresizingMaskIntoConstraints = false
         sidebar.translatesAutoresizingMaskIntoConstraints = false
-        sidebar.onSelect = { [weak self] page in self?.show(page: page, recordHistory: true) }
+        sidebar.onSelect = { [weak self] page in self?.show(route: .page(page), recordHistory: true) }
         detailContainer.translatesAutoresizingMaskIntoConstraints = false
         pageTitle.font = .systemFont(ofSize: 28, weight: .bold)
         pageTitle.textColor = SettingsTheme.primaryText
@@ -114,19 +114,44 @@ final class SettingsWindowController: NSWindowController {
         window?.contentView = root
     }
 
-    private func show(page: SettingsPage, recordHistory: Bool) {
-        if recordHistory { history.navigate(to: page) }
-        sidebar.select(page: page)
+    private func show(route: SettingsRoute, recordHistory: Bool) {
+        if recordHistory { history.navigate(to: route) }
+        sidebar.select(page: route.rootPage)
         let controller: NSViewController
-        switch page {
-        case .general: controller = GeneralSettingsViewController()
-        case .plugins: controller = PluginsSettingsViewController(actions: actions)
-        case .permissions: controller = PermissionsSettingsViewController()
-        case .advanced: controller = AdvancedSettingsViewController()
-        case .help: controller = HelpSettingsViewController()
-        case .about: controller = AboutSettingsViewController(onCheckUpdates: actions.checkForUpdates)
+        let title: String
+        switch route {
+        case .page(.general):
+            controller = GeneralSettingsViewController()
+            title = SettingsPage.general.title
+        case .page(.plugins):
+            controller = PluginsSettingsViewController(actions: actions) { [weak self] plugin in
+                self?.show(route: .pluginDetail(plugin.entryURL.path), recordHistory: true)
+            }
+            title = SettingsPage.plugins.title
+        case .page(.permissions):
+            controller = PermissionsSettingsViewController()
+            title = SettingsPage.permissions.title
+        case .page(.advanced):
+            controller = AdvancedSettingsViewController()
+            title = SettingsPage.advanced.title
+        case .page(.help):
+            controller = HelpSettingsViewController()
+            title = SettingsPage.help.title
+        case .page(.about):
+            controller = AboutSettingsViewController(onCheckUpdates: actions.checkForUpdates)
+            title = SettingsPage.about.title
+        case .pluginDetail(let path):
+            if let plugin = PluginService.shared.installedPlugins().first(where: { $0.entryURL.path == path }) {
+                controller = PluginDetailSettingsViewController(plugin: plugin, actions: actions)
+                title = plugin.metadata.title ?? plugin.id
+            } else {
+                controller = PluginsSettingsViewController(actions: actions) { [weak self] plugin in
+                    self?.show(route: .pluginDetail(plugin.entryURL.path), recordHistory: true)
+                }
+                title = SettingsPage.plugins.title
+            }
         }
-        pageTitle.stringValue = page.title
+        pageTitle.stringValue = title
         detailViewController?.view.removeFromSuperview()
         detailViewController = controller
         let detail = controller.view
@@ -156,15 +181,13 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func goBack() {
-        let page = history.goBack()
-        guard let page else { return }
-        show(page: page, recordHistory: false)
+        guard let route = history.goBack() else { return }
+        show(route: route, recordHistory: false)
     }
 
     @objc private func goForward() {
-        let page = history.goForward()
-        guard let page else { return }
-        show(page: page, recordHistory: false)
+        guard let route = history.goForward() else { return }
+        show(route: route, recordHistory: false)
     }
 }
 

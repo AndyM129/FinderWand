@@ -32,31 +32,44 @@ enum SettingsPage: String, CaseIterable {
     }
 }
 
+/// 设置页中的具体位置。插件详情属于插件页的子页面。
+enum SettingsRoute: Equatable {
+    case page(SettingsPage)
+    case pluginDetail(String)
+
+    var rootPage: SettingsPage {
+        switch self {
+        case .page(let page): return page
+        case .pluginDetail: return .plugins
+        }
+    }
+}
+
 /// 独立于 AppKit 的设置页历史，便于验证前进与后退边界。
 struct SettingsNavigationHistory {
-    private(set) var entries: [SettingsPage] = [.general]
+    private(set) var entries: [SettingsRoute] = [.page(.general)]
     private(set) var index = 0
 
-    var current: SettingsPage { entries[index] }
+    var current: SettingsRoute { entries[index] }
     var canGoBack: Bool { index > 0 }
     var canGoForward: Bool { index < entries.count - 1 }
 
-    mutating func navigate(to page: SettingsPage) {
-        guard page != current else { return }
+    mutating func navigate(to route: SettingsRoute) {
+        guard route != current else { return }
         entries = Array(entries.prefix(index + 1))
-        entries.append(page)
+        entries.append(route)
         index = entries.count - 1
     }
 
     @discardableResult
-    mutating func goBack() -> SettingsPage? {
+    mutating func goBack() -> SettingsRoute? {
         guard canGoBack else { return nil }
         index -= 1
         return current
     }
 
     @discardableResult
-    mutating func goForward() -> SettingsPage? {
+    mutating func goForward() -> SettingsRoute? {
         guard canGoForward else { return nil }
         index += 1
         return current
