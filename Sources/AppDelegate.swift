@@ -7,8 +7,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 菜单栏控制器，需强引用持有
     private var menuBarController: MenuBarController?
 
+    /// 设置窗口控制器，关闭窗口后仍保留以维持导航位置。
+    private let settingsWindowController = SettingsWindowController()
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        menuBarController = MenuBarController()
+        menuBarController = MenuBarController { [weak self] in
+            self?.settingsWindowController.showSettings()
+        }
         // 监听 Finder Sync 扩展的菜单构建与动作请求
         PluginService.shared.start()
         // 监听 Finder 工具栏按钮的点击，并同步已生成的按钮（清理失效按钮、按明暗模式重绘图标）

@@ -486,6 +486,13 @@
 - 工具栏修饰键分流：已在 3.1 完成，普通点击执行主操作、Option 点击打开完整菜单。
 - 日志可配置：按 3.3 的既有登记，后续按真实需求开放 `logRetentionDays` / `logSegmentBytes`，当前 7 天 / 1 MiB 默认值保持不变。
 
+## 3.6、设置窗口原生框架（进行中；2026-12-21）
+
+- 用户要求基于 `master` 单独开发设置页，使用原生 AppKit，并以 macOS 系统设置的侧栏、详情页与历史导航为交互基线。分支根为 `.worktrees/feature/settings-window-native/`，分支 `feature/settings-window-native`，基线 `c3083bb`。
+- 首个可验收模块选定为「通用 → 默认终端」：设置窗口提供固定侧栏、App 图标与版本信息、原生工具栏前进/后退，以及可重用的页面路由历史。菜单栏新增「打开应用设置…」。
+- 默认终端直接复用 `TerminalDriverRegistry` 与 `AppSettings`：系统终端和 iTerm 按实际安装状态展示，未安装项禁用；选择后即时原子写入开发版 `settings-dev.json`，后续终端动作立即使用新设置。其它一级项目前只呈现明确的未实现页，不伪造配置行为。
+- 验证：`./scripts/build.sh Debug` 通过；`xcodebuild -project FinderWand.xcodeproj -scheme FinderWand -configuration Debug -derivedDataPath .build/DerivedData test -quiet` 通过（含新增导航历史单测）。尚待用户目测验收窗口布局与交互。
+
 # 4、脚本说明
 
 所有脚本在 `scripts/` 下，均以 zsh 编写，从项目根目录执行。

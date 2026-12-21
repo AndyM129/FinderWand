@@ -14,8 +14,12 @@ final class MenuBarController: NSObject {
     /// 软件更新窗口控制器（打开时强引用持有，关闭后释放）
     private var updateWindowController: UpdateWindowController?
 
-    override init() {
+    /// 打开设置窗口由 AppDelegate 持有并管理，避免菜单栏控制器承担窗口生命周期。
+    private let openSettings: () -> Void
+
+    init(openSettings: @escaping () -> Void) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.openSettings = openSettings
         super.init()
         configureButton()
 
@@ -52,6 +56,10 @@ final class MenuBarController: NSObject {
 
         menu.addItem(actionItem(title: "打开插件目录",
                                 action: #selector(openPluginDirectory)))
+
+        menu.addItem(actionItem(title: "打开应用设置…",
+                                action: #selector(showSettings),
+                                keyEquivalent: ","))
 
         // 已安装插件：列出各插件的标题、版本、启用态等信息
         menu.addItem(installedPluginsMenuItem())
@@ -220,6 +228,10 @@ final class MenuBarController: NSObject {
     }
 
     // MARK: - 菜单动作
+
+    @objc private func showSettings() {
+        openSettings()
+    }
 
     /// 打开插件目录（不存在则自动创建）
     @objc private func openPluginDirectory() {

@@ -135,6 +135,7 @@ targets:
       - path: Sources/AppSettings.swift
       - path: Sources/SingleInstanceCoordinator.swift
       - path: Sources/MenuImageEncoder.swift
+      - path: Sources/SettingsNavigation.swift
       - path: Shared/FWIPC.swift
       - path: Shared/MenuItemImage.swift
     settings:
