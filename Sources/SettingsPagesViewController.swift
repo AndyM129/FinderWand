@@ -129,9 +129,11 @@ class SettingsPageViewController: NSViewController {
 
         var constraints = [
             copy.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
-            copy.centerYAnchor.constraint(equalTo: card.centerYAnchor),
-            subtitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 430)
+            copy.centerYAnchor.constraint(equalTo: card.centerYAnchor)
         ]
+        if !fillsCopyWidth {
+            constraints.append(subtitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 430))
+        }
         if let control {
             control.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(control)
@@ -271,7 +273,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
                     subtitle: metadata.pluginDescription ?? "未填写插件描述",
                     control: pluginControls(plugin),
                     subtitleLines: 2,
-                    controlSpacing: 25,
+                    controlSpacing: 22,
                     titleDetail: details.joined(separator: "  "),
                     fillsCopyWidth: true) { [weak self] in self?.onSelectPlugin(plugin) }
         }
