@@ -6,7 +6,7 @@ final class SettingsWindowController: NSWindowController {
     private var history = SettingsNavigationHistory()
     private let sidebar = SettingsSidebarView()
     private let detailContainer = NSView()
-    private let pageTitle = NSTextField(labelWithString: "")
+    private let pageTitle = SettingsLabel("")
     private let pageContentContainer = NSView()
     private let headerBackground = NSView()
     private let headerFade = SettingsHeaderFadeView()
@@ -176,7 +176,7 @@ private final class SettingsSidebarItem: NSControl {
 
     init(page: SettingsPage) {
         self.page = page
-        label = NSTextField(labelWithString: page.title)
+        label = SettingsLabel(page.title)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 10
@@ -229,10 +229,10 @@ private final class SettingsSidebarView: NSView {
         icon.layer?.cornerRadius = 12
         icon.layer?.masksToBounds = true
         icon.translatesAutoresizingMaskIntoConstraints = false
-        let name = NSTextField(labelWithString: "FinderWand")
+        let name = SettingsLabel("FinderWand")
         name.font = .systemFont(ofSize: 21, weight: .bold)
         name.textColor = SettingsTheme.primaryText
-        let subtitle = NSTextField(labelWithString: "文件操作工具")
+        let subtitle = SettingsLabel("文件操作工具")
         subtitle.font = .systemFont(ofSize: 12, weight: .medium)
         subtitle.textColor = SettingsTheme.secondaryText
         let identity = NSStackView(views: [name, subtitle])
@@ -258,7 +258,7 @@ private final class SettingsSidebarView: NSView {
             navigation.addArrangedSubview(item)
             items.append(item)
         }
-        let version = NSTextField(labelWithString: AppInfo.displayVersion)
+        let version = SettingsLabel(AppInfo.displayVersion)
         version.font = .systemFont(ofSize: 11, weight: .medium)
         version.textColor = SettingsTheme.secondaryText
         version.translatesAutoresizingMaskIntoConstraints = false

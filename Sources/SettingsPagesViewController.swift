@@ -19,7 +19,7 @@ class SettingsPageViewController: NSViewController {
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsets(top: SettingsLayout.headerFadeHeight, left: 0,
                                                 bottom: SettingsLayout.contentBottomInset, right: 0)
-        scrollView.scrollerInsets = scrollView.contentInsets
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
 
         let document = FlippedView()
         content.orientation = .vertical
@@ -54,7 +54,7 @@ class SettingsPageViewController: NSViewController {
     func buildContent() {}
 
     func addSection(_ title: String) {
-        let label = NSTextField(labelWithString: title)
+        let label = SettingsLabel(title)
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = SettingsTheme.secondaryText
         if !content.arrangedSubviews.isEmpty {
@@ -87,14 +87,14 @@ class SettingsPageViewController: NSViewController {
         card.translatesAutoresizingMaskIntoConstraints = false
         card.heightAnchor.constraint(equalToConstant: 74).isActive = true
 
-        let titleLabel = NSTextField(labelWithString: title)
+        let titleLabel = SettingsLabel(title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.textColor = SettingsTheme.primaryText
-        let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
+        let subtitleLabel = SettingsLabel(subtitle)
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = SettingsTheme.secondaryText
-        subtitleLabel.maximumNumberOfLines = 1
         subtitleLabel.lineBreakMode = .byTruncatingMiddle
+        subtitleLabel.cell?.truncatesLastVisibleLine = true
 
         let copy = NSStackView(views: [titleLabel, subtitleLabel])
         copy.orientation = .vertical
@@ -168,6 +168,25 @@ class SettingsPageViewController: NSViewController {
 
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+/// 设置页中的普通说明文字只用于展示，不进入文本选择或编辑状态。
+final class SettingsLabel: NSTextField {
+    init(_ text: String) {
+        super.init(frame: .zero)
+        stringValue = text
+        isEditable = false
+        isSelectable = false
+        isBezeled = false
+        drawsBackground = false
+        focusRingType = .none
+        usesSingleLineMode = true
+        maximumNumberOfLines = 1
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 final class PluginsSettingsViewController: SettingsPageViewController {
