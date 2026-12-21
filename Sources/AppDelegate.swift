@@ -8,7 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
 
     /// 设置窗口控制器，关闭窗口后仍保留以维持导航位置。
-    private let settingsWindowController = SettingsWindowController()
+    private lazy var settingsWindowController = SettingsWindowController { [weak self] in
+        self?.menuBarController?.checkForUpdates()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menuBarController = MenuBarController { [weak self] in

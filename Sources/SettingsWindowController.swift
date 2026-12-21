@@ -15,7 +15,10 @@ final class SettingsWindowController: NSWindowController {
                                           target: nil, action: nil)
     private var detailViewController: NSViewController?
 
-    init() {
+    private let onCheckUpdates: () -> Void
+
+    init(onCheckUpdates: @escaping () -> Void) {
+        self.onCheckUpdates = onCheckUpdates
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -106,9 +109,15 @@ final class SettingsWindowController: NSWindowController {
     private func show(page: SettingsPage, recordHistory: Bool) {
         if recordHistory { history.navigate(to: page) }
         sidebar.select(page: page)
-        let controller: NSViewController = page == .general
-            ? GeneralSettingsViewController()
-            : PlaceholderSettingsViewController(page: page)
+        let controller: NSViewController
+        switch page {
+        case .general: controller = GeneralSettingsViewController()
+        case .plugins: controller = PluginsSettingsViewController()
+        case .permissions: controller = PermissionsSettingsViewController()
+        case .advanced: controller = AdvancedSettingsViewController()
+        case .help: controller = HelpSettingsViewController()
+        case .about: controller = AboutSettingsViewController(onCheckUpdates: onCheckUpdates)
+        }
         pageTitle.stringValue = page.title
         detailViewController?.view.removeFromSuperview()
         detailViewController = controller
@@ -261,28 +270,6 @@ private final class SettingsSidebarView: NSView {
     }
 
     @objc private func selectItem(_ sender: SettingsSidebarItem) { onSelect?(sender.page) }
-}
-
-private final class PlaceholderSettingsViewController: NSViewController {
-    private let page: SettingsPage
-    init(page: SettingsPage) { self.page = page; super.init(nibName: nil, bundle: nil) }
-    required init?(coder: NSCoder) { nil }
-    override func loadView() {
-        view = NSView()
-        let message = NSTextField(labelWithString: "此模块将在后续迭代中实现。")
-        message.font = .systemFont(ofSize: 13)
-        message.textColor = SettingsTheme.secondaryText
-        let stack = NSStackView(views: [message])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 14
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor)
-        ])
-    }
 }
 
 enum SettingsTheme {
