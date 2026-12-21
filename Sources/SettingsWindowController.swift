@@ -77,7 +77,7 @@ final class SettingsWindowController: NSWindowController {
             detailContainer.topAnchor.constraint(equalTo: root.topAnchor),
             detailContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             // 红绿灯在标题栏左端，前进/后退固定在侧栏标题栏右端，形成两端分布。
-            navigation.trailingAnchor.constraint(equalTo: divider.leadingAnchor, constant: -14),
+            navigation.trailingAnchor.constraint(equalTo: divider.leadingAnchor, constant: -12),
             // 22pt 点击区域以标题栏 16pt 中线为中心，和红绿灯的圆心对齐。
             navigation.topAnchor.constraint(equalTo: root.topAnchor, constant: 5)
         ])
