@@ -25,7 +25,7 @@ class SettingsPageViewController: NSViewController {
             content.topAnchor.constraint(equalTo: document.topAnchor),
             content.leadingAnchor.constraint(equalTo: document.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: document.bottomAnchor)
+            content.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor)
         ])
         scrollView.documentView = document
         view = scrollView
@@ -56,7 +56,7 @@ class SettingsPageViewController: NSViewController {
         card.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
         card.layer?.cornerRadius = 16
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.heightAnchor.constraint(greaterThanOrEqualToConstant: 84).isActive = true
+        card.heightAnchor.constraint(equalToConstant: 84).isActive = true
 
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -64,7 +64,7 @@ class SettingsPageViewController: NSViewController {
         let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
         subtitleLabel.font = .systemFont(ofSize: 12)
         subtitleLabel.textColor = SettingsTheme.secondaryText
-        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.maximumNumberOfLines = 1
         subtitleLabel.lineBreakMode = .byTruncatingMiddle
 
         let copy = NSStackView(views: [titleLabel, subtitleLabel])
@@ -76,8 +76,6 @@ class SettingsPageViewController: NSViewController {
 
         var constraints = [
             copy.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
-            copy.topAnchor.constraint(greaterThanOrEqualTo: card.topAnchor, constant: 16),
-            copy.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -16),
             copy.centerYAnchor.constraint(equalTo: card.centerYAnchor),
             subtitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 430)
         ]
@@ -188,7 +186,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         addCard(title: "输入监控", subtitle: CGPreflightListenEventAccess() ? "已允许" : "未允许，无法拦截工具栏 Option 点击",
                 control: button("打开设置", action: #selector(openInputMonitoring)))
         addCard(title: "通知", subtitle: notificationStatus, control: button("打开设置", action: #selector(openNotifications)))
-        addCard(title: "自动化", subtitle: "首次读取 Finder 窗口或控制终端时由系统询问。macOS 未提供不打扰的状态查询。",
+        addCard(title: "自动化", subtitle: "首次控制 Finder 或终端时由系统询问",
                 control: button("打开设置", action: #selector(openAutomation)))
     }
 
