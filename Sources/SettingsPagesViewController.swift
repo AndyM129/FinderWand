@@ -33,6 +33,9 @@ class SettingsPageViewController: NSViewController {
             content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -SettingsLayout.contentHorizontalInset),
             content.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor)
         ])
+        // 内容栈按自身内容取高，不被文档视图的剩余空间拉伸
+        content.setHuggingPriority(.required, for: .vertical)
+        content.setContentHuggingPriority(.required, for: .vertical)
         scrollView.documentView = document
         view = scrollView
         buildContent()
@@ -42,13 +45,36 @@ class SettingsPageViewController: NSViewController {
         super.viewDidLayout()
         guard let scrollView = view as? NSScrollView, let document = scrollView.documentView else { return }
         let width = scrollView.contentSize.width
-        document.frame.size.width = width
-        document.frame.size.height = max(scrollView.contentSize.height, content.fittingSize.height)
+        if document.frame.width != width { document.frame.size.width = width }
+        // 文档高度取「内容在当前宽度下所需的高度」。不能用 content.frame：它受文档高度限制，
+        // 内容变多时文档永远长不高，AppKit 只能压扁摘要或拉伸某一行来塞进去。
+        let contentHeight = requiredContentHeight(width: width - SettingsLayout.contentHorizontalInset * 2)
+        let target = max(scrollView.contentSize.height - scrollView.contentInsets.top - scrollView.contentInsets.bottom,
+                         contentHeight)
+        if abs(document.frame.height - target) > 0.5 {
+            document.frame.size.height = target
+        }
         if !didSetInitialScrollPosition {
             didSetInitialScrollPosition = true
             scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
             scrollView.reflectScrolledClipView(scrollView.contentView)
         }
+    }
+
+    /// 以固定宽度测量内容栈所需高度：临时加一条宽度约束，取 fittingSize 后立即移除
+    private func requiredContentHeight(width: CGFloat) -> CGFloat {
+        guard width > 0 else { return content.fittingSize.height }
+        // 多行文字的高度取决于折行宽度；测量前先按目标宽度布局一次，让文字和标签行拿到真实宽度
+        if abs(content.frame.width - width) > 0.5 {
+            content.frame.size.width = width
+        }
+        content.layoutSubtreeIfNeeded()
+        let probe = content.widthAnchor.constraint(equalToConstant: width)
+        probe.priority = .required
+        probe.isActive = true
+        let height = content.fittingSize.height
+        probe.isActive = false
+        return ceil(height)
     }
 
     func buildContent() {}
@@ -62,15 +88,18 @@ class SettingsPageViewController: NSViewController {
     /// 页头右侧的操作区，例如图标按钮与开关。
     func headerAccessory() -> NSView? { nil }
 
+    /// 分区标题为空时不加标题，只新建圆角容器，并且不插入额外的分区间距
     func addSection(_ title: String) {
         let label = SettingsLabel(title)
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = SettingsTheme.secondaryText
-        if !content.arrangedSubviews.isEmpty {
-            content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
+        if !title.isEmpty {
+            if !content.arrangedSubviews.isEmpty {
+                content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
+            }
+            content.addArrangedSubview(label)
+            content.setCustomSpacing(10, after: label)
         }
-        content.addArrangedSubview(label)
-        content.setCustomSpacing(10, after: label)
 
         let group = NSStackView()
         group.orientation = .vertical
@@ -256,6 +285,14 @@ final class SettingsLabel: NSTextField {
     required init?(coder: NSCoder) { nil }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// 多行文字按实际宽度折行：宽度变化时更新折行宽度，并重新计算自身高度
+    override func layout() {
+        super.layout()
+        guard maximumNumberOfLines != 1, abs(preferredMaxLayoutWidth - bounds.width) > 0.5 else { return }
+        preferredMaxLayoutWidth = bounds.width
+        invalidateIntrinsicContentSize()
+    }
 }
 
 final class PluginsSettingsViewController: SettingsPageViewController {

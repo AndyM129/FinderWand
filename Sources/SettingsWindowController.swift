@@ -66,6 +66,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         show(route: .pluginDetail(path), recordHistory: true)
         guard let page = detailViewController as? SettingsPageViewController else { return "no-page" }
+        if UserDefaults.standard.bool(forKey: "FWDebugMeasureTabs"),
+           let detail = page as? PluginDetailSettingsViewController {
+            return detail.debugMeasureTabs()
+        }
         page.view.layoutSubtreeIfNeeded()
         page.view.superview?.layoutSubtreeIfNeeded()
         window?.contentView?.layoutSubtreeIfNeeded()

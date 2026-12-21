@@ -5,7 +5,9 @@ final class WrappingChipsView: NSView {
     private let chips: [NSView]
     private let spacing: CGFloat = 6
     private let lineSpacing: CGFloat = 6
-    private var measuredHeight: CGFloat = 0
+    /// 高度约束由当前宽度推算；用约束而非 intrinsicContentSize，测量时也能拿到正确高度
+    private var heightConstraint: NSLayoutConstraint?
+    private var lastWidth: CGFloat = -1
 
     override var isFlipped: Bool { true }
 
@@ -16,28 +18,34 @@ final class WrappingChipsView: NSView {
             chip.translatesAutoresizingMaskIntoConstraints = true
             addSubview(chip)
         }
-        setContentHuggingPriority(.defaultHigh, for: .vertical)
+        let height = heightAnchor.constraint(equalToConstant: Self.lineHeight(chips))
+        height.priority = .required
+        height.isActive = true
+        heightConstraint = height
     }
 
     required init?(coder: NSCoder) { nil }
 
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: measuredHeight)
+    /// 单行时的高度，作为宽度未知前的初值
+    private static func lineHeight(_ chips: [NSView]) -> CGFloat {
+        chips.map { $0.fittingSize.height }.max() ?? 0
     }
 
     override func layout() {
         super.layout()
+        guard abs(bounds.width - lastWidth) > 0.5 else { return }
+        lastWidth = bounds.width
         let height = arrange(width: bounds.width)
-        if abs(height - measuredHeight) > 0.5 {
-            measuredHeight = height
-            invalidateIntrinsicContentSize()
+        if let heightConstraint, abs(heightConstraint.constant - height) > 0.5 {
+            heightConstraint.constant = height
+            superview?.needsLayout = true
         }
     }
 
     /// 按给定宽度摆放标签并返回所需总高度。
     @discardableResult
     private func arrange(width: CGFloat) -> CGFloat {
-        guard width > 0 else { return measuredHeight }
+        guard width > 0 else { return heightConstraint?.constant ?? 0 }
         var x: CGFloat = 0
         var y: CGFloat = 0
         var lineHeight: CGFloat = 0

@@ -8,7 +8,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
 
         var title: String {
             switch self {
-            case .overview: return "概览"
+            case .overview: return "插件信息"
             case .readme: return "说明"
             case .script: return "主脚本"
             case .changelog: return "更新日志"
@@ -99,9 +99,9 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         revertButton = nil
         content.spacing = 0
         addStretched(summary())
-        content.setCustomSpacing(22, after: content.arrangedSubviews.last!)
+        content.setCustomSpacing(Self.summaryToTabs, after: content.arrangedSubviews.last!)
         addStretched(tabBar())
-        content.setCustomSpacing(18, after: content.arrangedSubviews.last!)
+        content.setCustomSpacing(Self.tabsToContent, after: content.arrangedSubviews.last!)
         switch tab {
         case .overview: addOverview()
         case .readme: addDocument(fileName: "README.md", isScript: false)
@@ -113,6 +113,42 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     override func canLeavePage() -> Bool {
         discardOrSaveIfNeeded()
     }
+
+    #if DEBUG
+    /// 调试自检：依次切换每个标签页，汇报摘要→标签栏、标签栏→内容的实际间距，以及键值行高度
+    func debugMeasureTabs() -> String {
+        // 先把首个标签页也走一遍完整重建与布局，保证四个标签页的测量条件一致
+        rebuild()
+        view.layoutSubtreeIfNeeded()
+        return Tab.allCases.map { next -> String in
+            tab = next
+            rebuild()
+            view.needsLayout = true
+            view.layoutSubtreeIfNeeded()
+            view.window?.contentView?.layoutSubtreeIfNeeded()
+            view.layoutSubtreeIfNeeded()
+            let rows = content.arrangedSubviews
+            guard rows.count >= 3 else { return "\(next.title)=rows\(rows.count)" }
+            // NSStackView 非翻转坐标：上方元素 minY 更大，间距 = 上方 minY − 下方 maxY
+            let gapA = rows[0].frame.minY - rows[1].frame.maxY
+            let gapB = rows[1].frame.minY - rows[2].frame.maxY
+            var detail = ""
+            let summary = rows[0]
+            let parts = summary.subviews.map { "\(type(of: $0)):y\(Int($0.frame.minY))h\(Int($0.frame.height))" }
+            detail += " summary=\(Int(summary.frame.minY))..\(Int(summary.frame.maxY))[\(parts.joined(separator: ","))]"
+            detail += " tabs=\(Int(rows[1].frame.minY))..\(Int(rows[1].frame.maxY)) content=\(Int(content.frame.height))"
+            if next == .overview, let group = rows[2] as? NSStackView {
+                let heights = group.arrangedSubviews.filter { $0.frame.height > 2 }.map { Int($0.frame.height) }
+                detail += " rowHeights=\(heights)"
+            }
+            return "\(next.title): summary→tabs=\(Int(gapA)) tabs→content=\(Int(gapB))\(detail)"
+        }.joined(separator: " | ")
+    }
+    #endif
+
+    /// 摘要与标签栏、标签栏与内容的间距，所有标签页统一使用
+    private static let summaryToTabs: CGFloat = 22
+    private static let tabsToContent: CGFloat = 16
 
     private func summary() -> NSView {
         let metadata = plugin.metadata
@@ -128,6 +164,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         description.lineBreakMode = .byTruncatingTail
         description.cell?.wraps = true
         description.cell?.truncatesLastVisibleLine = true
+        description.setContentCompressionResistancePriority(.required, for: .vertical)
 
         var chips: [String] = metadata.entries.map { $0 == .contextMenu ? "右键菜单" : "工具栏" }.sorted()
         chips.append(metadata.schemaRejection(pluginID: plugin.id) == nil ? "schema 2 兼容" : "需升级到 schema 2")
@@ -140,9 +177,18 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(12, after: description)
+        // 三段都不允许被压缩：垂直空间不足时让外层滚动，而不是把摘要文字压成 0 高度
+        for view in [meta, description] as [NSView] {
+            view.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+        stack.setHuggingPriority(.required, for: .vertical)
         chipRow.translatesAutoresizingMaskIntoConstraints = false
         chipRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         description.translatesAutoresizingMaskIntoConstraints = false
+        // 描述与摘要同宽（不超过 620），保证换行宽度确定；否则首次布局时按较窄宽度折行，高度会被算错
+        let fullWidth = description.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        fullWidth.priority = .defaultHigh
+        fullWidth.isActive = true
         description.widthAnchor.constraint(lessThanOrEqualToConstant: 620).isActive = true
         return stack
     }
@@ -213,7 +259,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     // MARK: - 概览
 
     private func addOverview() {
-        addSection("插件信息")
+        addSection("")
         let entries = PluginMetadataStore.rawEntries(forEntry: plugin.entryURL)
         if entries.isEmpty {
             addCard(title: "未声明元信息", subtitle: "main.sh 头部缺少 # --- 元信息块。")
@@ -232,16 +278,29 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         }
     }
 
+    /// 一行「键 值」。所有行左对齐到同一列、同一基线；行高由内容决定，不会被父视图拉伸。
+    /// 数组值显示为 `#a #b` 文本，过长时换行。
     private func addMetadataRow(key: String, value: String) {
         let valueView: NSView
         if let items = PluginMetadataStore.arrayItems(value), !items.isEmpty {
-            valueView = WrappingChipsView(chips: items.map(chip))
+            let isTags = key == "tags"
+            let label = SettingsLabel(items.map { isTags ? "#\($0)" : $0 }.joined(separator: isTags ? "  " : ", "))
+            label.font = .systemFont(ofSize: 13)
+            label.textColor = SettingsTheme.primaryText
+            label.usesSingleLineMode = false
+            label.maximumNumberOfLines = 0
+            label.lineBreakMode = .byWordWrapping
+            label.cell?.wraps = true
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            valueView = label
         } else if let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
             let link = NSButton(title: value, target: self, action: #selector(openLink(_:)))
             link.isBordered = false
             link.bezelStyle = .inline
             link.contentTintColor = .linkColor
             link.font = .systemFont(ofSize: 13)
+            link.alignment = .left
+            link.imagePosition = .noImage
             link.lineBreakMode = .byTruncatingMiddle
             link.toolTip = value
             link.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -265,19 +324,19 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         row.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(keyLabel)
         row.addSubview(valueView)
-        let wraps = valueView is WrappingChipsView
         NSLayoutConstraint.activate([
-            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 40),
             keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 22),
             keyLabel.widthAnchor.constraint(equalToConstant: 120),
-            keyLabel.topAnchor.constraint(equalTo: row.topAnchor, constant: 12),
+            keyLabel.firstBaselineAnchor.constraint(equalTo: valueView.firstBaselineAnchor),
             valueView.leadingAnchor.constraint(equalTo: keyLabel.trailingAnchor, constant: 12),
-            wraps
-                ? valueView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -22)
-                : valueView.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -22),
-            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: wraps ? 10 : 12),
-            valueView.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor, constant: -10)
+            valueView.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -22),
+            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: 11),
+            valueView.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -11),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
         ])
+        // 行高完全由内容决定；拉伸优先级拉满，父视图有多余空间时不会分给某一行
+        row.setContentHuggingPriority(.required, for: .vertical)
+        valueView.setContentHuggingPriority(.required, for: .vertical)
         addRow(row)
     }
 
