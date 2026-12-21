@@ -77,7 +77,7 @@ final class SettingsWindowController: NSWindowController {
             detailContainer.topAnchor.constraint(equalTo: root.topAnchor),
             detailContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             // 红绿灯在标题栏左端，前进/后退固定在侧栏标题栏右端，形成两端分布。
-            navigation.trailingAnchor.constraint(equalTo: divider.leadingAnchor, constant: -12),
+            navigation.trailingAnchor.constraint(equalTo: divider.leadingAnchor, constant: -6),
             // 22pt 点击区域以标题栏 16pt 中线为中心，和红绿灯的圆心对齐。
             navigation.topAnchor.constraint(equalTo: root.topAnchor, constant: 5)
         ])
@@ -249,9 +249,9 @@ private final class SettingsSidebarView: NSView {
         addSubview(navigation)
         addSubview(version)
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 40), icon.heightAnchor.constraint(equalToConstant: 40),
+            icon.widthAnchor.constraint(equalToConstant: 52), icon.heightAnchor.constraint(equalToConstant: 52),
             brand.topAnchor.constraint(equalTo: topAnchor, constant: 64),
-            brand.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 26),
+            brand.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 13),
             navigation.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 32),
             navigation.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
             navigation.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
