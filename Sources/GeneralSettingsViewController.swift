@@ -1,88 +1,117 @@
 import AppKit
 
-/// 设置页「通用」模块。当前承载默认终端这一完整、可保存的偏好项。
+/// 设置页「通用」模块：分组标签与圆角卡片承载当前可保存的偏好。
 final class GeneralSettingsViewController: NSViewController {
-
     private let terminalPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let terminalStatusLabel = NSTextField(labelWithString: "")
+    private let loginSwitch = NSSwitch()
 
     override func loadView() {
         view = NSView()
-
         let title = NSTextField(labelWithString: "通用")
-        title.font = .systemFont(ofSize: 24, weight: .bold)
-
-        let terminalSection = makeSectionTitle("默认终端")
-        let terminalDescription = NSTextField(wrappingLabelWithString: "插件未指定终端时，FinderWand 会在这里选择的终端中运行命令。")
-        terminalDescription.textColor = .secondaryLabelColor
-        terminalDescription.font = .systemFont(ofSize: 13)
-        terminalDescription.maximumNumberOfLines = 2
-
-        configureTerminalPopup()
-        terminalPopup.target = self
-        terminalPopup.action = #selector(selectTerminal(_:))
-
-        let terminalRow = NSStackView(views: [terminalPopup, terminalStatusLabel])
-        terminalRow.orientation = .vertical
-        terminalRow.alignment = .leading
-        terminalRow.spacing = 7
-
-        let divider = NSBox()
-        divider.boxType = .separator
-
-        let stack = NSStackView(views: [title, terminalSection, terminalDescription, terminalRow, divider])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        view.addSubview(stack)
+        title.font = .systemFont(ofSize: 34, weight: .bold)
+        title.textColor = SettingsTheme.primaryText
+        let lifecycleCard = settingCard(title: "开机自动运行", subtitle: "登录 Mac 后自动启动 FinderWand，保持 Finder 右键菜单可用。", control: configureLoginSwitch())
+        let terminalCard = settingCard(title: "默认终端", subtitle: "插件未指定终端时，FinderWand 会在这里选择的终端中运行命令。", control: configureTerminalPopup())
+        let pluginsDirectory = AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        let openDirectory = NSButton(title: "在 Finder 中显示", target: self, action: #selector(openPluginDirectory))
+        openDirectory.bezelStyle = .rounded
+        openDirectory.controlSize = .large
+        let pluginsCard = settingCard(title: "插件目录", subtitle: pluginsDirectory, control: openDirectory)
+        let content = NSStackView(views: [title, sectionLabel("应用生命周期"), lifecycleCard, sectionLabel("终端"), terminalCard, sectionLabel("插件"), pluginsCard])
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 13
+        content.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(content)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 32),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 36),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -36),
-            terminalPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
-            divider.widthAnchor.constraint(equalToConstant: 420)
+            content.topAnchor.constraint(equalTo: view.topAnchor, constant: 74),
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 58),
+            content.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -58),
+            lifecycleCard.widthAnchor.constraint(equalTo: content.widthAnchor),
+            terminalCard.widthAnchor.constraint(equalTo: content.widthAnchor),
+            pluginsCard.widthAnchor.constraint(equalTo: content.widthAnchor)
         ])
     }
 
-    private func makeSectionTitle(_ text: String) -> NSTextField {
+    private func sectionLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.font = .systemFont(ofSize: 16, weight: .semibold)
+        label.textColor = SettingsTheme.secondaryText
         return label
     }
 
-    private func configureTerminalPopup() {
-        terminalPopup.removeAllItems()
+    private func settingCard(title: String, subtitle: String, control: NSView) -> NSView {
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
+        card.layer?.cornerRadius = 20
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.heightAnchor.constraint(equalToConstant: 104).isActive = true
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        titleLabel.textColor = SettingsTheme.primaryText
+        let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
+        subtitleLabel.font = .systemFont(ofSize: 14)
+        subtitleLabel.textColor = SettingsTheme.secondaryText
+        subtitleLabel.lineBreakMode = .byTruncatingMiddle
+        let copy = NSStackView(views: [titleLabel, subtitleLabel])
+        copy.orientation = .vertical
+        copy.alignment = .leading
+        copy.spacing = 5
+        copy.translatesAutoresizingMaskIntoConstraints = false
+        control.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(copy)
+        card.addSubview(control)
+        NSLayoutConstraint.activate([
+            copy.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 28),
+            copy.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            copy.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -24),
+            control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -28),
+            control.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            subtitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 500)
+        ])
+        return card
+    }
 
+    private func configureLoginSwitch() -> NSSwitch {
+        loginSwitch.state = LoginItemManager.shared.isEnabled ? .on : .off
+        loginSwitch.controlSize = .large
+        loginSwitch.target = self
+        loginSwitch.action = #selector(changeLoginItem(_:))
+        return loginSwitch
+    }
+
+    private func configureTerminalPopup() -> NSPopUpButton {
         let preferredID = TerminalDriverRegistry.preferred.id
         for driver in TerminalDriverRegistry.all {
-            let suffix = driver.isInstalled ? "" : "（未安装）"
-            terminalPopup.addItem(withTitle: driver.displayName + suffix)
+            terminalPopup.addItem(withTitle: driver.displayName + (driver.isInstalled ? "" : "（未安装）"))
             guard let item = terminalPopup.lastItem else { continue }
             item.representedObject = driver.id
             item.isEnabled = driver.isInstalled
-            if driver.id == preferredID, driver.isInstalled {
-                terminalPopup.select(item)
-            }
+            if driver.id == preferredID, driver.isInstalled { terminalPopup.select(item) }
         }
-
-        if terminalPopup.selectedItem == nil {
-            terminalPopup.selectItem(at: 0)
-        }
-        updateTerminalStatus()
+        if terminalPopup.selectedItem == nil { terminalPopup.selectItem(at: 0) }
+        terminalPopup.controlSize = .large
+        terminalPopup.bezelStyle = .rounded
+        terminalPopup.target = self
+        terminalPopup.action = #selector(selectTerminal(_:))
+        terminalPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 152).isActive = true
+        return terminalPopup
     }
 
-    private func updateTerminalStatus() {
-        let driver = TerminalDriverRegistry.preferred
-        terminalStatusLabel.stringValue = "当前使用：\(driver.displayName)。更改会立即用于后续终端动作。"
-        terminalStatusLabel.font = .systemFont(ofSize: 12)
-        terminalStatusLabel.textColor = .secondaryLabelColor
+    @objc private func changeLoginItem(_ sender: NSSwitch) {
+        sender.state == .on ? LoginItemManager.shared.enable() : LoginItemManager.shared.disable()
+        sender.state = LoginItemManager.shared.isEnabled ? .on : .off
     }
 
     @objc private func selectTerminal(_ sender: NSPopUpButton) {
         guard let id = sender.selectedItem?.representedObject as? String else { return }
         TerminalDriverRegistry.setPreferred(id: id)
-        updateTerminalStatus()
+    }
+
+    @objc private func openPluginDirectory() {
+        let directory = AppInfo.pluginDirectory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(directory)
     }
 }

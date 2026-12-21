@@ -1,31 +1,30 @@
 import AppKit
 
-/// 原生设置窗口：固定侧栏、页面切换与前进/后退历史。
-final class SettingsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSToolbarDelegate, NSWindowDelegate {
+/// 原生设置窗口：应用级侧栏、卡片式内容区与页面历史。
+final class SettingsWindowController: NSWindowController {
 
     private var history = SettingsNavigationHistory()
-    private let sidebarTable = NSTableView()
+    private let sidebar = SettingsSidebarView()
     private let detailContainer = NSView()
-    private let backItemIdentifier = NSToolbarItem.Identifier("SettingsBack")
-    private let forwardItemIdentifier = NSToolbarItem.Identifier("SettingsForward")
+    private let navigationControl = NSSegmentedControl(
+        images: [
+            NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "后退")!,
+            NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: "前进")!
+        ], trackingMode: .momentary, target: nil, action: nil
+    )
     private var detailViewController: NSViewController?
 
     init() {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1_080, height: 720),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
         super.init(window: window)
-
         window.title = "FinderWand 设置"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.minSize = NSSize(width: 760, height: 520)
-        window.delegate = self
+        window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width: 900, height: 620)
         configureWindowContent()
-        configureToolbar()
         show(page: .general, recordHistory: false)
     }
 
@@ -38,108 +37,53 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     }
 
     private func configureWindowContent() {
-        let splitView = NSSplitView()
-        splitView.isVertical = true
-        splitView.dividerStyle = .thin
-        splitView.translatesAutoresizingMaskIntoConstraints = false
-
-        let sidebar = makeSidebar()
-        splitView.addSubview(sidebar)
-        splitView.addSubview(detailContainer)
-
         let root = NSView()
-        root.addSubview(splitView)
+        root.wantsLayer = true
+        root.layer?.backgroundColor = SettingsTheme.mainBackground.cgColor
+        let divider = NSView()
+        divider.wantsLayer = true
+        divider.layer?.backgroundColor = SettingsTheme.divider.cgColor
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.translatesAutoresizingMaskIntoConstraints = false
+        sidebar.onSelect = { [weak self] page in self?.show(page: page, recordHistory: true) }
+        detailContainer.translatesAutoresizingMaskIntoConstraints = false
+        navigationControl.translatesAutoresizingMaskIntoConstraints = false
+        navigationControl.segmentStyle = .texturedRounded
+        navigationControl.controlSize = .large
+        navigationControl.target = self
+        navigationControl.action = #selector(navigateHistory(_:))
+        navigationControl.setWidth(42, forSegment: 0)
+        navigationControl.setWidth(42, forSegment: 1)
+
+        root.addSubview(sidebar)
+        root.addSubview(divider)
+        root.addSubview(detailContainer)
+        root.addSubview(navigationControl)
         NSLayoutConstraint.activate([
-            splitView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            splitView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            splitView.topAnchor.constraint(equalTo: root.topAnchor),
-            splitView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 220)
+            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sidebar.topAnchor.constraint(equalTo: root.topAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 292),
+            divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            divider.topAnchor.constraint(equalTo: root.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            divider.widthAnchor.constraint(equalToConstant: 1),
+            detailContainer.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
+            detailContainer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            detailContainer.topAnchor.constraint(equalTo: root.topAnchor),
+            detailContainer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            navigationControl.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 34),
+            navigationControl.topAnchor.constraint(equalTo: root.topAnchor, constant: 22)
         ])
-        splitView.setPosition(220, ofDividerAt: 0)
         window?.contentView = root
-    }
-
-    private func makeSidebar() -> NSView {
-        let effect = NSVisualEffectView()
-        effect.material = .sidebar
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-
-        let icon = NSImageView(image: NSApp.applicationIconImage)
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.translatesAutoresizingMaskIntoConstraints = false
-
-        let name = NSTextField(labelWithString: "FinderWand")
-        name.font = .systemFont(ofSize: 14, weight: .semibold)
-        let nameStack = NSStackView(views: [icon, name])
-        nameStack.orientation = .horizontal
-        nameStack.alignment = .centerY
-        nameStack.spacing = 8
-        nameStack.translatesAutoresizingMaskIntoConstraints = false
-
-        let scroll = NSScrollView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = false
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        sidebarTable.headerView = nil
-        sidebarTable.style = .sourceList
-        sidebarTable.dataSource = self
-        sidebarTable.delegate = self
-        sidebarTable.rowHeight = 30
-        sidebarTable.selectionHighlightStyle = .sourceList
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("SettingsPage"))
-        sidebarTable.addTableColumn(column)
-        scroll.documentView = sidebarTable
-
-        let version = NSTextField(labelWithString: AppInfo.displayVersion)
-        version.font = .systemFont(ofSize: 11)
-        version.textColor = .secondaryLabelColor
-        version.translatesAutoresizingMaskIntoConstraints = false
-
-        effect.addSubview(nameStack)
-        effect.addSubview(scroll)
-        effect.addSubview(version)
-        NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 28),
-            icon.heightAnchor.constraint(equalToConstant: 28),
-            nameStack.topAnchor.constraint(equalTo: effect.topAnchor, constant: 18),
-            nameStack.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 18),
-            nameStack.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
-            scroll.topAnchor.constraint(equalTo: nameStack.bottomAnchor, constant: 16),
-            scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 8),
-            scroll.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -8),
-            scroll.bottomAnchor.constraint(equalTo: version.topAnchor, constant: -12),
-            version.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 18),
-            version.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -16)
-        ])
-        return effect
-    }
-
-    private func configureToolbar() {
-        let toolbar = NSToolbar(identifier: "FinderWandSettingsToolbar")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        toolbar.autosavesConfiguration = false
-        window?.toolbar = toolbar
     }
 
     private func show(page: SettingsPage, recordHistory: Bool) {
         if recordHistory { history.navigate(to: page) }
-        sidebarTable.selectRowIndexes(IndexSet(integer: SettingsPage.allCases.firstIndex(of: page) ?? 0), byExtendingSelection: false)
-
-        let controller: NSViewController
-        if page == .general {
-            controller = GeneralSettingsViewController()
-        } else {
-            controller = PlaceholderSettingsViewController(page: page)
-        }
-        replaceDetail(with: controller)
-        updateToolbar()
-    }
-
-    private func replaceDetail(with controller: NSViewController) {
+        sidebar.select(page: page)
+        let controller: NSViewController = page == .general
+            ? GeneralSettingsViewController()
+            : PlaceholderSettingsViewController(page: page)
         detailViewController?.view.removeFromSuperview()
         detailViewController = controller
         let detail = controller.view
@@ -151,117 +95,162 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             detail.topAnchor.constraint(equalTo: detailContainer.topAnchor),
             detail.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor)
         ])
+        navigationControl.setEnabled(history.canGoBack, forSegment: 0)
+        navigationControl.setEnabled(history.canGoForward, forSegment: 1)
     }
 
-    private func updateToolbar() {
-        window?.toolbar?.validateVisibleItems()
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { SettingsPage.allCases.count }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let page = SettingsPage.allCases[row]
-        let cell = NSTableCellView()
-        let image = NSImageView(image: NSImage(systemSymbolName: page.symbolName, accessibilityDescription: nil) ?? NSImage())
-        image.contentTintColor = .secondaryLabelColor
-        image.translatesAutoresizingMaskIntoConstraints = false
-        let label = NSTextField(labelWithString: page.title)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(image)
-        cell.addSubview(label)
-        NSLayoutConstraint.activate([
-            image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-            image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 16),
-            image.heightAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 8),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -6)
-        ])
-        return cell
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = sidebarTable.selectedRow
-        guard row >= 0 else { return }
-        let page = SettingsPage.allCases[row]
-        guard page != history.current else { return }
-        show(page: page, recordHistory: true)
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [backItemIdentifier, forwardItemIdentifier, .flexibleSpace]
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [backItemIdentifier, forwardItemIdentifier, .flexibleSpace]
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-        if itemIdentifier == backItemIdentifier {
-            item.label = "后退"
-            item.toolTip = "后退"
-            item.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "后退")
-            item.target = self
-            item.action = #selector(goBack)
-        } else if itemIdentifier == forwardItemIdentifier {
-            item.label = "前进"
-            item.toolTip = "前进"
-            item.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: "前进")
-            item.target = self
-            item.action = #selector(goForward)
-        } else {
-            return nil
-        }
-        return item
-    }
-
-    func validateToolbarItem(_ toolbarItem: NSToolbarItem) -> Bool {
-        if toolbarItem.itemIdentifier == backItemIdentifier { return history.canGoBack }
-        if toolbarItem.itemIdentifier == forwardItemIdentifier { return history.canGoForward }
-        return true
-    }
-
-    @objc private func goBack() {
-        guard let page = history.goBack() else { return }
-        show(page: page, recordHistory: false)
-    }
-
-    @objc private func goForward() {
-        guard let page = history.goForward() else { return }
+    @objc private func navigateHistory(_ sender: NSSegmentedControl) {
+        let page = sender.selectedSegment == 0 ? history.goBack() : history.goForward()
+        sender.selectedSegment = -1
+        guard let page else { return }
         show(page: page, recordHistory: false)
     }
 }
 
-/// 尚未进入实现范围的页面会明确提示，保留框架和导航路径但不伪造功能状态。
-private final class PlaceholderSettingsViewController: NSViewController {
-    private let page: SettingsPage
+private final class SettingsSidebarItem: NSControl {
+    let page: SettingsPage
+    private let icon = NSImageView()
+    private let label: NSTextField
+    var isSelected = false { didSet { updateAppearance() } }
 
     init(page: SettingsPage) {
         self.page = page
-        super.init(nibName: nil, bundle: nil)
+        label = NSTextField(labelWithString: page.title)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 13
+        icon.image = NSImage(systemSymbolName: page.symbolName, accessibilityDescription: page.title)
+        icon.symbolConfiguration = .init(pointSize: 18, weight: .medium)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        label.font = .systemFont(ofSize: 16, weight: .semibold)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(icon)
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 17),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 22), icon.heightAnchor.constraint(equalToConstant: 22),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 13),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        updateAppearance()
     }
 
     required init?(coder: NSCoder) { nil }
+    override func mouseUp(with event: NSEvent) { sendAction(action, to: target) }
 
+    private func updateAppearance() {
+        layer?.backgroundColor = (isSelected ? SettingsTheme.sidebarSelection : .clear).cgColor
+        let color = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
+        label.textColor = color
+        icon.contentTintColor = color
+    }
+}
+
+private final class SettingsSidebarView: NSView {
+    var onSelect: ((SettingsPage) -> Void)?
+    private var items: [SettingsSidebarItem] = []
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = SettingsTheme.sidebarBackground.cgColor
+        buildContent()
+    }
+
+    required init?(coder: NSCoder) { nil }
+    func select(page: SettingsPage) { items.forEach { $0.isSelected = $0.page == page } }
+
+    private func buildContent() {
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.wantsLayer = true
+        icon.layer?.cornerRadius = 12
+        icon.layer?.masksToBounds = true
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        let name = NSTextField(labelWithString: "FinderWand")
+        name.font = .systemFont(ofSize: 25, weight: .bold)
+        name.textColor = SettingsTheme.primaryText
+        let subtitle = NSTextField(labelWithString: "文件操作工具")
+        subtitle.font = .systemFont(ofSize: 13, weight: .medium)
+        subtitle.textColor = SettingsTheme.secondaryText
+        let identity = NSStackView(views: [name, subtitle])
+        identity.orientation = .vertical
+        identity.alignment = .leading
+        identity.spacing = 3
+        let brand = NSStackView(views: [icon, identity])
+        brand.orientation = .horizontal
+        brand.alignment = .centerY
+        brand.spacing = 12
+        brand.translatesAutoresizingMaskIntoConstraints = false
+
+        let navigation = NSStackView()
+        navigation.orientation = .vertical
+        navigation.spacing = 7
+        navigation.translatesAutoresizingMaskIntoConstraints = false
+        for page in SettingsPage.allCases {
+            let item = SettingsSidebarItem(page: page)
+            item.target = self
+            item.action = #selector(selectItem(_:))
+            item.translatesAutoresizingMaskIntoConstraints = false
+            item.heightAnchor.constraint(equalToConstant: 48).isActive = true
+            navigation.addArrangedSubview(item)
+            items.append(item)
+        }
+        let version = NSTextField(labelWithString: AppInfo.displayVersion)
+        version.font = .systemFont(ofSize: 12, weight: .medium)
+        version.textColor = SettingsTheme.secondaryText
+        version.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(brand)
+        addSubview(navigation)
+        addSubview(version)
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 48), icon.heightAnchor.constraint(equalToConstant: 48),
+            brand.topAnchor.constraint(equalTo: topAnchor, constant: 84),
+            brand.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
+            navigation.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 46),
+            navigation.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
+            navigation.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            version.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
+            version.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -26)
+        ])
+    }
+
+    @objc private func selectItem(_ sender: SettingsSidebarItem) { onSelect?(sender.page) }
+}
+
+private final class PlaceholderSettingsViewController: NSViewController {
+    private let page: SettingsPage
+    init(page: SettingsPage) { self.page = page; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { nil }
     override func loadView() {
         view = NSView()
         let title = NSTextField(labelWithString: page.title)
-        title.font = .systemFont(ofSize: 24, weight: .bold)
-        let message = NSTextField(wrappingLabelWithString: "此模块将在后续迭代中实现。")
-        message.textColor = .secondaryLabelColor
-        message.font = .systemFont(ofSize: 13)
+        title.font = .systemFont(ofSize: 34, weight: .bold)
+        title.textColor = SettingsTheme.primaryText
+        let message = NSTextField(labelWithString: "此模块将在后续迭代中实现。")
+        message.font = .systemFont(ofSize: 15)
+        message.textColor = SettingsTheme.secondaryText
         let stack = NSStackView(views: [title, message])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
+        stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 32),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 36),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -36)
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 74),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 58)
         ])
     }
+}
+
+enum SettingsTheme {
+    static let sidebarBackground = NSColor(calibratedRed: 0.108, green: 0.108, blue: 0.122, alpha: 1)
+    static let mainBackground = NSColor(calibratedRed: 0.061, green: 0.061, blue: 0.070, alpha: 1)
+    static let cardBackground = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 1)
+    static let sidebarSelection = NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.084, alpha: 1)
+    static let divider = NSColor(calibratedWhite: 1, alpha: 0.045)
+    static let primaryText = NSColor(calibratedWhite: 0.94, alpha: 1)
+    static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
+    static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)
 }
