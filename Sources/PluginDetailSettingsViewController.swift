@@ -100,7 +100,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         content.spacing = 0
         content.addArrangedSubview(summary())
         content.setCustomSpacing(22, after: content.arrangedSubviews.last!)
-        content.addArrangedSubview(tabBar())
+        addStretched(tabBar())
         content.setCustomSpacing(18, after: content.arrangedSubviews.last!)
         switch tab {
         case .overview: addOverview()
@@ -206,7 +206,6 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             ]
         }
         NSLayoutConstraint.activate(constraints)
-        stretch(bar)
         return bar
     }
 
@@ -291,14 +290,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
                 return
             }
             let attributed = isScript ? monospaced(text) : MarkdownRenderer.render(text)
-            content.addArrangedSubview(textPanel(attributed: attributed, editable: false))
+            addStretched(textPanel(attributed: attributed, editable: false))
             return
         }
 
         savedText = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         savedModificationDate = modificationDate(for: url)
-        let panel = textPanel(attributed: monospaced(savedText), editable: true)
-        content.addArrangedSubview(panel)
+        addStretched(textPanel(attributed: monospaced(savedText), editable: true))
         updateEditorState()
     }
 
@@ -335,7 +333,6 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             text.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
             panel.heightAnchor.constraint(greaterThanOrEqualToConstant: 120)
         ])
-        stretch(panel)
         return panel
     }
 
@@ -348,7 +345,9 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         NSAttributedString(string: text, attributes: monospacedAttributes)
     }
 
-    private func stretch(_ view: NSView) {
+    /// 先加入内容栈，再与其等宽。约束两端须已在同一视图层级，否则 AppKit 抛异常并中断页面构建。
+    private func addStretched(_ view: NSView) {
+        content.addArrangedSubview(view)
         view.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
     }
 
@@ -530,95 +529,5 @@ private final class AutoHeightTextView: NSTextView {
         let widthChanged = newSize.width != frame.width
         super.setFrameSize(newSize)
         if widthChanged { invalidateIntrinsicContentSize() }
-    }
-}
-
-/// 只读 Markdown 排版：标题、列表、引用、代码块与行内样式。
-enum MarkdownRenderer {
-    static func render(_ markdown: String) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        var inCodeBlock = false
-        for line in markdown.components(separatedBy: "\n") {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                inCodeBlock.toggle()
-                continue
-            }
-            if inCodeBlock {
-                result.append(NSAttributedString(string: line + "\n", attributes: [
-                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-                    .foregroundColor: SettingsTheme.sidebarText,
-                    .backgroundColor: SettingsTheme.mainBackground
-                ]))
-                continue
-            }
-            result.append(renderLine(line))
-        }
-        return result
-    }
-
-    private static func renderLine(_ line: String) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.paragraphSpacing = 6
-        var text = line
-        var font = NSFont.systemFont(ofSize: 13)
-        var color = SettingsTheme.sidebarText
-
-        if let level = headingLevel(line) {
-            text = String(line.drop(while: { $0 == "#" })).trimmingCharacters(in: .whitespaces)
-            font = .systemFont(ofSize: [0, 20, 17, 15, 14, 13, 13][min(level, 6)], weight: .semibold)
-            color = SettingsTheme.primaryText
-            paragraph.paragraphSpacingBefore = 8
-        } else if line.hasPrefix("> ") {
-            text = String(line.dropFirst(2))
-            color = SettingsTheme.secondaryText
-            paragraph.headIndent = 14
-            paragraph.firstLineHeadIndent = 14
-        } else if let range = line.range(of: #"^\s*([-*+]|\d+\.)\s+"#, options: .regularExpression) {
-            let marker = line[range].trimmingCharacters(in: .whitespaces)
-            let bullet = marker.first?.isNumber == true ? marker : "•"
-            text = "\(bullet)\t" + line[range.upperBound...]
-            paragraph.headIndent = 18
-            paragraph.tabStops = [NSTextTab(textAlignment: .left, location: 18)]
-        }
-
-        let attributed = NSMutableAttributedString(string: text + "\n", attributes: [
-            .font: font, .foregroundColor: color, .paragraphStyle: paragraph
-        ])
-        applyInlineCode(to: attributed)
-        applyBold(to: attributed, baseFont: font)
-        return attributed
-    }
-
-    private static func headingLevel(_ line: String) -> Int? {
-        let hashes = line.prefix(while: { $0 == "#" }).count
-        guard (1 ... 6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
-        return hashes
-    }
-
-    private static func applyInlineCode(to text: NSMutableAttributedString) {
-        replaceMatches(in: text, pattern: "`([^`]+)`") { _ in
-            [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-             .foregroundColor: SettingsTheme.primaryText,
-             .backgroundColor: SettingsTheme.mainBackground]
-        }
-    }
-
-    private static func applyBold(to text: NSMutableAttributedString, baseFont: NSFont) {
-        replaceMatches(in: text, pattern: #"\*\*([^*]+)\*\*"#) { _ in
-            [.font: NSFont.systemFont(ofSize: baseFont.pointSize, weight: .semibold)]
-        }
-    }
-
-    /// 把整段匹配替换为第 1 个捕获组，并叠加样式；倒序处理避免区间偏移。
-    private static func replaceMatches(in text: NSMutableAttributedString, pattern: String,
-                                       attributes: (String) -> [NSAttributedString.Key: Any]) {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
-        let matches = regex.matches(in: text.string, range: NSRange(location: 0, length: text.length))
-        for match in matches.reversed() {
-            let inner = (text.string as NSString).substring(with: match.range(at: 1))
-            let existing = text.attributes(at: match.range.location, effectiveRange: nil)
-            let replacement = NSAttributedString(string: inner, attributes: existing.merging(attributes(inner)) { $1 })
-            text.replaceCharacters(in: match.range, with: replacement)
-        }
     }
 }
