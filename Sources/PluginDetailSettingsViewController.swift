@@ -131,6 +131,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
 
         var chips: [String] = metadata.entries.map { $0 == .contextMenu ? "右键菜单" : "工具栏" }.sorted()
         chips.append(metadata.schemaRejection(pluginID: plugin.id) == nil ? "schema 2 兼容" : "需升级到 schema 2")
+        chips += metadata.permissions.map { "需要 " + PluginPermission.displayName($0) }
         chips += metadata.tags
         let chipRow = WrappingChipsView(chips: chips.map(chip))
 

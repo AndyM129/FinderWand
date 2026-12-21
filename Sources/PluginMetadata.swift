@@ -70,6 +70,30 @@ struct PluginMetadata {
     /// 工具栏按钮图标（`toolbarIcon`）：插件文件夹内的相对图片路径，或 `sf:<SF Symbol 名>`；
     /// 按模板图片渲染（只取形状，按明暗模式着色），缺省用默认图标
     var toolbarIcon: String?
+
+    /// 插件声明需要的系统权限（`permissions`），如 `accessibility`、`automation:finder`。
+    /// 仅为插件自述，不能证明脚本实际访问范围；宿主展示时须提示这一点。
+    var permissions: [String] = []
+}
+
+/// 插件可声明的权限及其展示文案；未识别的取值按原文展示
+enum PluginPermission {
+    static func displayName(_ raw: String) -> String {
+        let key = raw.lowercased()
+        switch key {
+        case "accessibility": return "辅助功能"
+        case "inputmonitoring": return "输入监控"
+        case "fulldiskaccess": return "完全磁盘访问"
+        case "notifications": return "通知"
+        default:
+            if key.hasPrefix("automation:") {
+                let target = raw.dropFirst("automation:".count)
+                let names = ["finder": "访达", "terminal": "终端", "iterm": "iTerm"]
+                return "自动化（\(names[target.lowercased()] ?? String(target))）"
+            }
+            return raw
+        }
+    }
 }
 
 /// 插件的使用方式（元信息 `entries`），可多选
@@ -298,6 +322,7 @@ enum PluginMetadataStore {
             }
             if !known.isEmpty { metadata.entries = Set(known) }
         case "toolbarIcon": metadata.toolbarIcon = value
+        case "permissions": metadata.permissions = parseTags(value)
         default: break // 未知 key 忽略，保证向后兼容
         }
     }

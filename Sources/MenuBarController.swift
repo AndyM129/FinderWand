@@ -365,7 +365,8 @@ final class MenuBarController: NSObject {
             UserNotifier.notify(title: "FinderWand", body: "⚠️ \(message)")
 
         case let .success(stagedURL, id, alreadyInstalled, source):
-            guard confirmPluginTrust(id: id, source: source) else {
+            let permissions = PluginMetadataStore.parse(entryURL: stagedURL.appendingPathComponent("main.sh")).permissions
+            guard confirmPluginTrust(id: id, source: source, permissions: permissions) else {
                 PluginInstaller.cleanup(stagedURL.deletingLastPathComponent())
                 return
             }
@@ -383,12 +384,17 @@ final class MenuBarController: NSObject {
     }
 
     /// 插件脚本由宿主直接执行，安装前明确展示来源与能力边界。
-    private func confirmPluginTrust(id: String, source: PluginInstaller.Source) -> Bool {
+    private func confirmPluginTrust(id: String, source: PluginInstaller.Source, permissions: [String]) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "安装插件「\(id)」？"
+        let declared = permissions.isEmpty
+            ? "插件未声明所需权限。"
+            : "插件声明需要：\(permissions.map(PluginPermission.displayName).joined(separator: "、"))。"
         alert.informativeText = """
         来源：\(source.displayName)
+
+        \(declared)声明只是插件自述，声明之外的访问仍需你在系统中授权。
 
         FinderWand 插件可以执行本机命令并访问当前用户有权访问的文件。契约校验只说明格式兼容，不代表插件安全。请仅安装你信任的来源。\(source.installsDisabled ? "\n\n该 GitHub 插件将以停用状态安装，请查看内容后再到「已安装插件」中启用。" : "")
         """
