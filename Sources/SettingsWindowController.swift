@@ -7,6 +7,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let sidebar = SettingsSidebarView()
     private let detailContainer = NSView()
     private let pageTitle = SettingsLabel("")
+    private let headerStack = NSStackView()
+    private let headerAccessoryContainer = NSView()
     private let pageContentContainer = NSView()
     private let headerBackground = NSView()
     private let headerFade = SettingsHeaderFadeView()
@@ -54,7 +56,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         detailContainer.translatesAutoresizingMaskIntoConstraints = false
         pageTitle.font = .systemFont(ofSize: 28, weight: .bold)
         pageTitle.textColor = SettingsTheme.primaryText
-        pageTitle.translatesAutoresizingMaskIntoConstraints = false
+        pageTitle.lineBreakMode = .byTruncatingTail
+        pageTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        headerStack.orientation = .horizontal
+        headerStack.alignment = .centerY
+        headerStack.spacing = 12
+        headerStack.addArrangedSubview(pageTitle)
+        headerStack.translatesAutoresizingMaskIntoConstraints = false
+        headerAccessoryContainer.translatesAutoresizingMaskIntoConstraints = false
         pageContentContainer.translatesAutoresizingMaskIntoConstraints = false
         headerBackground.wantsLayer = true
         headerBackground.layer?.backgroundColor = SettingsTheme.mainBackground.cgColor
@@ -91,23 +100,26 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         ])
         detailContainer.addSubview(pageContentContainer)
         detailContainer.addSubview(headerBackground)
-        detailContainer.addSubview(pageTitle)
+        detailContainer.addSubview(headerStack)
+        detailContainer.addSubview(headerAccessoryContainer)
         detailContainer.addSubview(headerFade)
         NSLayoutConstraint.activate([
             // 页头脱离内容层。较紧凑的上、左内边距与内容区对齐。
-            pageTitle.topAnchor.constraint(equalTo: detailContainer.topAnchor, constant: 32),
-            pageTitle.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
-            pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: detailContainer.trailingAnchor, constant: -34),
+            headerStack.topAnchor.constraint(equalTo: detailContainer.topAnchor, constant: 32),
+            headerStack.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
+            headerStack.trailingAnchor.constraint(lessThanOrEqualTo: headerAccessoryContainer.leadingAnchor, constant: -16),
+            headerAccessoryContainer.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor, constant: -34),
+            headerAccessoryContainer.centerYAnchor.constraint(equalTo: headerStack.centerYAnchor),
             // 首个内容项位于渐变层之后，静止状态不应被页头遮住。
-            pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor),
+            pageContentContainer.topAnchor.constraint(equalTo: headerStack.bottomAnchor),
             pageContentContainer.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
             pageContentContainer.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
             pageContentContainer.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor),
             headerBackground.topAnchor.constraint(equalTo: detailContainer.topAnchor),
             headerBackground.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
             headerBackground.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
-            headerBackground.bottomAnchor.constraint(equalTo: pageTitle.bottomAnchor),
-            headerFade.topAnchor.constraint(equalTo: pageTitle.bottomAnchor),
+            headerBackground.bottomAnchor.constraint(equalTo: headerStack.bottomAnchor),
+            headerFade.topAnchor.constraint(equalTo: headerStack.bottomAnchor),
             headerFade.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
             headerFade.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
             headerFade.heightAnchor.constraint(equalToConstant: SettingsLayout.headerFadeHeight)
@@ -157,6 +169,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         pageTitle.stringValue = title
+        updateHeader(for: controller)
         detailViewController?.view.removeFromSuperview()
         detailViewController = controller
         let detail = controller.view
@@ -170,6 +183,30 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         ])
         backButton.isEnabled = history.canGoBack
         forwardButton.isEnabled = history.canGoForward
+    }
+
+    private func updateHeader(for controller: NSViewController) {
+        let page = controller as? SettingsPageViewController
+        headerStack.arrangedSubviews.filter { $0 !== pageTitle }.forEach { $0.removeFromSuperview() }
+        if let icon = page?.headerIcon() {
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            headerStack.insertArrangedSubview(icon, at: 0)
+            NSLayoutConstraint.activate([
+                icon.widthAnchor.constraint(equalToConstant: 32),
+                icon.heightAnchor.constraint(equalToConstant: 32)
+            ])
+        }
+        headerAccessoryContainer.subviews.forEach { $0.removeFromSuperview() }
+        if let accessory = page?.headerAccessory() {
+            accessory.translatesAutoresizingMaskIntoConstraints = false
+            headerAccessoryContainer.addSubview(accessory)
+            NSLayoutConstraint.activate([
+                accessory.leadingAnchor.constraint(equalTo: headerAccessoryContainer.leadingAnchor),
+                accessory.trailingAnchor.constraint(equalTo: headerAccessoryContainer.trailingAnchor),
+                accessory.topAnchor.constraint(equalTo: headerAccessoryContainer.topAnchor),
+                accessory.bottomAnchor.constraint(equalTo: headerAccessoryContainer.bottomAnchor)
+            ])
+        }
     }
 
     private func configureNavigationButton(_ button: NSButton, action: Selector, tooltip: String) {

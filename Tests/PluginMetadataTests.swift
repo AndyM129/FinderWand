@@ -173,4 +173,15 @@ final class PluginMetadataTests: XCTestCase {
 
         XCTAssertFalse(PluginMetadataStore.setEnabled(false, forEntry: entry))
     }
+
+    func testRawEntriesKeepOrderAndUnknownKeys() throws {
+        let entry = try writeEntry("#!/bin/bash\n# ---\n# title: T\n# customKey: hello: world\n# tags: [a, b]\n# ---\n# notMeta: x\necho hi\n")
+
+        let entries = PluginMetadataStore.rawEntries(forEntry: entry)
+
+        XCTAssertEqual(entries.map(\.key), ["title", "customKey", "tags"])
+        XCTAssertEqual(entries[1].value, "hello: world")
+        XCTAssertEqual(PluginMetadataStore.arrayItems(entries[2].value), ["a", "b"])
+        XCTAssertNil(PluginMetadataStore.arrayItems("plain"))
+    }
 }

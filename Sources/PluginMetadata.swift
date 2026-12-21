@@ -228,10 +228,41 @@ enum PluginMetadataStore {
     }
 
     /// 使某个入口脚本的元信息缓存失效
-    private static func invalidateCache(path: String) {
+    static func invalidateCache(path: String) {
         lock.lock()
         cache.removeValue(forKey: path)
         lock.unlock()
+    }
+
+    /// 按原文顺序读取元信息块中的全部 `key: value`，包括宿主未识别的键。只读文本，不执行脚本。
+    static func rawEntries(forEntry entryURL: URL) -> [(key: String, value: String)] {
+        guard let content = try? String(contentsOf: entryURL, encoding: .utf8) else { return [] }
+
+        var entries: [(key: String, value: String)] = []
+        var insideBlock = false
+        for rawLine in content.components(separatedBy: "\n") {
+            if rawLine.hasPrefix("#!") { continue }
+            guard let comment = strippedCommentLine(rawLine) else {
+                if insideBlock { break }
+                continue
+            }
+            if comment == "---" {
+                if insideBlock { break }
+                insideBlock = true
+                continue
+            }
+            guard insideBlock, let colon = comment.firstIndex(of: ":") else { continue }
+            let key = String(comment[..<colon]).trimmingCharacters(in: .whitespaces)
+            let value = String(comment[comment.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if !key.isEmpty { entries.append((key, value)) }
+        }
+        return entries
+    }
+
+    /// 内联数组值（`[a, b]`）拆分为元素，供详情页以标签展示
+    static func arrayItems(_ value: String) -> [String]? {
+        guard value.hasPrefix("["), value.hasSuffix("]") else { return nil }
+        return parseTags(value)
     }
 
     /// 解析一行 `key: value` 并写入元信息

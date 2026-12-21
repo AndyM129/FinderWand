@@ -56,6 +56,12 @@ class SettingsPageViewController: NSViewController {
     /// 页面在导航或关闭窗口前可拦截，返回 false 表示保持当前页面。
     func canLeavePage() -> Bool { true }
 
+    /// 页头标题左侧的图标；返回 nil 表示只显示标题文字。
+    func headerIcon() -> NSImageView? { nil }
+
+    /// 页头右侧的操作区，例如图标按钮与开关。
+    func headerAccessory() -> NSView? { nil }
+
     func addSection(_ title: String) {
         let label = SettingsLabel(title)
         label.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -160,6 +166,20 @@ class SettingsPageViewController: NSViewController {
     }
 
     private func addSeparator(to group: NSStackView) {
+        addSeparatorLine(to: group)
+    }
+
+    /// 把自定义行放进当前分区，与普通设置行共用圆角容器和分隔线。
+    func addRow(_ row: NSView) {
+        if currentGroup == nil { addSection("") }
+        guard let group = currentGroup else { return }
+        if !group.arrangedSubviews.isEmpty { addSeparator(to: group) }
+        row.translatesAutoresizingMaskIntoConstraints = false
+        group.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+
+    private func addSeparatorLine(to group: NSStackView) {
         let container = NSView()
         let line = NSView()
         line.wantsLayer = true
