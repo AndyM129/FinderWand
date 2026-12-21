@@ -16,6 +16,7 @@ final class MenuBarController: NSObject {
 
     /// 打开设置窗口由 AppDelegate 持有并管理，避免菜单栏控制器承担窗口生命周期。
     private let openSettings: () -> Void
+    static let pluginsDidChangeNotification = Notification.Name("FinderWandPluginsDidChange")
 
     init(openSettings: @escaping () -> Void) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -246,7 +247,7 @@ final class MenuBarController: NSObject {
     }
 
     /// 新建插件：始终使用随当前 App 发布的内置模板，保证示例与宿主契约一致。
-    @objc private func newPluginFromTemplate() {
+    @objc func newPluginFromTemplate() {
         newPluginFromBundledTemplate()
     }
 
@@ -288,6 +289,7 @@ final class MenuBarController: NSObject {
 
         UserNotifier.notify(title: "FinderWand", body: "✨ 已新建插件「\(destination.lastPathComponent)」")
         NSWorkspace.shared.open(destination)
+        NotificationCenter.default.post(name: Self.pluginsDidChangeNotification, object: nil)
 
         if let menu = statusItem.menu { populateMenu(menu) }
     }
@@ -312,7 +314,7 @@ final class MenuBarController: NSObject {
     }
 
     /// 从指定插件仓库安装：拉取整仓，落地文件夹名为仓库名
-    @objc private func installFromRepo() {
+    @objc func installFromRepo() {
         guard let input = promptInstallInput(title: "从指定插件仓库安装",
                                             subtitle: "请输入插件仓库地址（owner/repo 或完整 GitHub 地址）",
                                             placeholder: "owner/repo") else { return }
@@ -322,7 +324,7 @@ final class MenuBarController: NSObject {
     }
 
     /// 从指定目录导入并安装：选择本地目录拷贝到插件目录
-    @objc private func importPluginFromDirectory() {
+    @objc func importPluginFromDirectory() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -443,6 +445,7 @@ final class MenuBarController: NSObject {
                 case .success:
                     UserNotifier.notify(title: "FinderWand", body: "✅ 已安装插件「\(id)」")
                     if let menu = self.statusItem.menu { self.populateMenu(menu) }
+                    NotificationCenter.default.post(name: Self.pluginsDidChangeNotification, object: nil)
                     // 更新安装可能改了标题、图标或 entries，同步已生成的工具栏按钮
                     ToolbarButtonManager.shared.syncInBackground()
                 case .failure(let message):
@@ -468,7 +471,10 @@ final class MenuBarController: NSObject {
     /// 打开插件详情窗口
     @objc private func showPluginDetail(_ sender: NSMenuItem) {
         guard let plugin = sender.representedObject as? PluginService.InstalledPlugin else { return }
+        showPluginDetail(plugin: plugin)
+    }
 
+    func showPluginDetail(plugin: PluginService.InstalledPlugin) {
         let controller = PluginDetailWindowController(plugin: plugin)
         detailWindowController = controller
         controller.show { [weak self] in self?.detailWindowController = nil }
@@ -477,7 +483,10 @@ final class MenuBarController: NSObject {
     /// 导出插件为 zip 到用户选择的位置（分享）
     @objc private func exportPlugin(_ sender: NSMenuItem) {
         guard let folder = sender.representedObject as? URL else { return }
+        exportPlugin(folder: folder)
+    }
 
+    func exportPlugin(folder: URL) {
         let id = folder.lastPathComponent
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(id).zip"
@@ -504,7 +513,10 @@ final class MenuBarController: NSObject {
     /// 卸载插件：确认后把插件文件夹移到废纸篓
     @objc private func uninstallPlugin(_ sender: NSMenuItem) {
         guard let folder = sender.representedObject as? URL else { return }
+        uninstallPlugin(folder: folder)
+    }
 
+    func uninstallPlugin(folder: URL) {
         let id = folder.lastPathComponent
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -529,6 +541,7 @@ final class MenuBarController: NSObject {
                 if succeeded {
                     UserNotifier.notify(title: "FinderWand", body: "🗑️ 已卸载插件「\(id)」")
                     if let menu = self.statusItem.menu { self.populateMenu(menu) }
+                    NotificationCenter.default.post(name: Self.pluginsDidChangeNotification, object: nil)
                     // 插件卸载后，它的工具栏按钮随之失效，一并移除
                     ToolbarButtonManager.shared.syncInBackground()
                 } else {
@@ -727,7 +740,10 @@ final class MenuBarController: NSObject {
     /// 生成（或重新生成）按钮；首次生成时在 Finder 中选中它并提示拖入工具栏
     @objc private func generateToolbarButton(_ sender: NSMenuItem) {
         guard let plugin = sender.representedObject as? PluginService.InstalledPlugin else { return }
+        generateToolbarButton(plugin: plugin)
+    }
 
+    func generateToolbarButton(plugin: PluginService.InstalledPlugin) {
         let isNew = ToolbarButtonManager.shared.button(for: plugin.id) == nil
         let title = plugin.metadata.title ?? plugin.id
 
@@ -744,6 +760,7 @@ final class MenuBarController: NSObject {
                 } else {
                     UserNotifier.notify(title: "FinderWand", body: "✅ 已重新生成工具栏按钮「\(title)」")
                 }
+                NotificationCenter.default.post(name: Self.pluginsDidChangeNotification, object: nil)
             }
         }
     }
@@ -774,7 +791,10 @@ final class MenuBarController: NSObject {
     /// 移除按钮（移到废纸篓）；已拖到工具栏上的图标需手动拖掉
     @objc private func removeToolbarButton(_ sender: NSMenuItem) {
         guard let plugin = sender.representedObject as? PluginService.InstalledPlugin else { return }
+        removeToolbarButton(plugin: plugin)
+    }
 
+    func removeToolbarButton(plugin: PluginService.InstalledPlugin) {
         let title = plugin.metadata.title ?? plugin.id
         if ToolbarButtonManager.shared.remove(pluginID: plugin.id) {
             UserNotifier.notify(title: "FinderWand",
@@ -782,6 +802,7 @@ final class MenuBarController: NSObject {
         } else {
             UserNotifier.notify(title: "FinderWand", body: "⚠️ 移除工具栏按钮「\(title)」失败")
         }
+        NotificationCenter.default.post(name: Self.pluginsDidChangeNotification, object: nil)
     }
 
     @objc private func openToolbarButtonDirectory() {

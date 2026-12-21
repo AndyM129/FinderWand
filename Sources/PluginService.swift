@@ -757,6 +757,24 @@ final class PluginService {
             FWRunLog.shared.append(record)
         }
     }
+
+    func logStorageSize(completion: @escaping (Int) -> Void) {
+        logQueue.async {
+            let size = FWRunLog.shared.totalSize()
+            DispatchQueue.main.async { completion(size) }
+        }
+    }
+
+    func clearRunLogs(completion: @escaping (Int) -> Void) {
+        logQueue.async {
+            let removed = FWRunLog.shared.removeAllSegments()
+            DispatchQueue.main.async { completion(removed) }
+        }
+    }
+
+    func applyLogRetention() {
+        logQueue.async { FWRunLog.shared.cleanup() }
+    }
 }
 
 /// 线程安全的脚本输出收集器

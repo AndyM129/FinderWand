@@ -190,37 +190,116 @@ final class SettingsLabel: NSTextField {
 }
 
 final class PluginsSettingsViewController: SettingsPageViewController {
+    private let actions: SettingsActions
+    private var pluginsByPath: [String: PluginService.InstalledPlugin] = [:]
+
+    init(actions: SettingsActions) {
+        self.actions = actions
+        super.init(nibName: nil, bundle: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
+                                               name: MenuBarController.pluginsDidChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     override func buildContent() {
         addSection("插件管理")
         addCard(title: "插件目录",
                 subtitle: AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
                 control: buttons([("在 Finder 中显示", #selector(openPluginDirectory)), ("刷新", #selector(refresh))]))
+        addCard(title: "新增插件", subtitle: "GitHub 来源默认以停用状态安装，请检查后再启用。",
+                control: buttons([("新建", #selector(newPlugin)), ("GitHub", #selector(installGitHub)), ("本地目录", #selector(installDirectory))]))
 
         let plugins = PluginService.shared.installedPlugins()
+        pluginsByPath = Dictionary(uniqueKeysWithValues: plugins.map { ($0.entryURL.path, $0) })
         addSection("已安装插件（\(plugins.count)）")
         if plugins.isEmpty {
-            addCard(title: "暂无插件", subtitle: "可通过菜单栏的“安装插件”或“新建自定义插件”添加。")
+            addCard(title: "暂无插件", subtitle: "通过上方“新建”、“GitHub”或“本地目录”添加插件。")
         }
         for plugin in plugins {
             let metadata = plugin.metadata
-            let toggle = NSSwitch()
-            toggle.state = metadata.enabled ? .on : .off
-            toggle.target = self
-            toggle.action = #selector(togglePlugin(_:))
-            toggle.identifier = NSUserInterfaceItemIdentifier(plugin.entryURL.path)
             let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
             let status = metadata.schemaRejection(pluginID: plugin.id) == nil ? version : "需升级到 v2 契约"
             let description = metadata.pluginDescription.map { " · \($0)" } ?? ""
-            addCard(title: metadata.title ?? plugin.id, subtitle: "\(status) · \(plugin.id)\(description)", control: toggle)
+            addCard(title: metadata.title ?? plugin.id, subtitle: "\(status) · \(plugin.id)\(description)", control: pluginControls(plugin))
         }
     }
+
+    private func pluginControls(_ plugin: PluginService.InstalledPlugin) -> NSView {
+        let toggle = NSSwitch()
+        toggle.state = plugin.metadata.enabled ? .on : .off
+        toggle.target = self
+        toggle.action = #selector(togglePlugin(_:))
+        toggle.identifier = NSUserInterfaceItemIdentifier(plugin.entryURL.path)
+
+        let more = NSPopUpButton(frame: .zero, pullsDown: true)
+        more.addItem(withTitle: "管理")
+        addMenuItem("查看详情", action: #selector(showDetail(_:)), plugin: plugin, to: more)
+        addMenuItem("在 Finder 中显示", action: #selector(revealPlugin(_:)), plugin: plugin, to: more)
+        addMenuItem("导出 ZIP…", action: #selector(exportPlugin(_:)), plugin: plugin, to: more)
+        if plugin.metadata.entries.contains(.toolbar) {
+            more.menu?.addItem(.separator())
+            if ToolbarButtonManager.shared.button(for: plugin.id) == nil {
+                addMenuItem("生成工具栏按钮", action: #selector(generateToolbarButton(_:)), plugin: plugin, to: more)
+            } else {
+                addMenuItem("重新生成工具栏按钮", action: #selector(generateToolbarButton(_:)), plugin: plugin, to: more)
+                addMenuItem("移除工具栏按钮", action: #selector(removeToolbarButton(_:)), plugin: plugin, to: more)
+            }
+        }
+        more.menu?.addItem(.separator())
+        addMenuItem("卸载…", action: #selector(uninstallPlugin(_:)), plugin: plugin, to: more)
+        more.controlSize = .regular
+        more.bezelStyle = .rounded
+
+        let stack = NSStackView(views: [more, toggle])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 10
+        return stack
+    }
+
+    private func addMenuItem(_ title: String, action: Selector, plugin: PluginService.InstalledPlugin, to popup: NSPopUpButton) {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = plugin.entryURL.path
+        popup.menu?.addItem(item)
+    }
+
+    private func plugin(from sender: Any?) -> PluginService.InstalledPlugin? {
+        guard let path = (sender as? NSMenuItem)?.representedObject as? String else { return nil }
+        return pluginsByPath[path]
+    }
+
+    @objc private func newPlugin() { actions.newPlugin() }
+    @objc private func installGitHub() { actions.installFromGitHub() }
+    @objc private func installDirectory() { actions.installFromDirectory() }
+    @objc private func showDetail(_ sender: NSMenuItem) { plugin(from: sender).map(actions.showPluginDetail) }
+    @objc private func revealPlugin(_ sender: NSMenuItem) {
+        guard let plugin = plugin(from: sender) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([plugin.entryURL.deletingLastPathComponent()])
+    }
+    @objc private func exportPlugin(_ sender: NSMenuItem) {
+        guard let plugin = plugin(from: sender) else { return }
+        actions.exportPlugin(plugin.entryURL.deletingLastPathComponent())
+    }
+    @objc private func uninstallPlugin(_ sender: NSMenuItem) {
+        guard let plugin = plugin(from: sender) else { return }
+        actions.uninstallPlugin(plugin.entryURL.deletingLastPathComponent())
+    }
+    @objc private func generateToolbarButton(_ sender: NSMenuItem) { plugin(from: sender).map(actions.generateToolbarButton) }
+    @objc private func removeToolbarButton(_ sender: NSMenuItem) {
+        guard let plugin = plugin(from: sender) else { return }
+        actions.removeToolbarButton(plugin)
+        }
 
     @objc private func openPluginDirectory() {
         try? FileManager.default.createDirectory(at: AppInfo.pluginDirectory, withIntermediateDirectories: true)
         NSWorkspace.shared.open(AppInfo.pluginDirectory)
     }
 
-    @objc private func refresh() { rebuild() }
+    @objc private func refresh() { DispatchQueue.main.async { self.rebuild() } }
 
     @objc private func togglePlugin(_ sender: NSSwitch) {
         guard let path = sender.identifier?.rawValue else { return }
@@ -228,6 +307,8 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         if !succeeded {
             sender.state = sender.state == .on ? .off : .on
             NSSound.beep()
+        } else {
+            NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
         }
     }
 }
@@ -284,16 +365,53 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
 }
 
 final class AdvancedSettingsViewController: SettingsPageViewController {
+    private var logSize = "计算中…"
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        PluginService.shared.logStorageSize { [weak self] size in
+            self?.logSize = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+            self?.rebuild()
+        }
+    }
+
     override func buildContent() {
         addSection("运行日志")
         addCard(title: "日志目录",
-                subtitle: "\(FWRunLog.defaultDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) · 保留 \(FWRunLog.retentionDays) 天，单文件 1 MiB",
-                control: buttons([("打开今日日志", #selector(openTodayLog)), ("打开目录", #selector(openLogDirectory))]))
+                subtitle: "\(FWRunLog.defaultDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) · 当前 \(logSize)",
+                control: buttons([("今日日志", #selector(openTodayLog)), ("打开目录", #selector(openLogDirectory)), ("清理", #selector(clearLogs))]))
+        addCard(title: "保留天数", subtitle: "超过保留期的完整日期日志会被删除。",
+                control: popup(AppSettings.logRetentionDayOptions.map { "\($0) 天" },
+                               values: AppSettings.logRetentionDayOptions,
+                               selected: AppSettings.shared.logRetentionDays,
+                               action: #selector(changeRetention(_:))))
+        addCard(title: "单文件大小", subtitle: "达到上限后按序号写入下一段日志。",
+                control: popup(AppSettings.logSegmentByteOptions.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) },
+                               values: AppSettings.logSegmentByteOptions,
+                               selected: AppSettings.shared.logSegmentBytes,
+                               action: #selector(changeSegmentSize(_:))))
         addCard(title: "日志内容", subtitle: "日志可能包含路径、选中项和插件输出。FinderWand 不会自动上传日志。")
 
-        addSection("配置")
+        addSection("维护")
         addCard(title: "设置文件", subtitle: AppSettings.fileURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
                 control: button("在 Finder 中显示", action: #selector(revealSettings)))
+        addCard(title: "恢复默认设置", subtitle: "恢复终端、插件目录、日志、更新和开机自动运行；不移动插件文件。",
+                control: button("恢复…", action: #selector(resetSettings)))
+    }
+
+    private func popup(_ titles: [String], values: [Int], selected: Int, action: Selector) -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for (title, value) in zip(titles, values) {
+            popup.addItem(withTitle: title)
+            popup.lastItem?.representedObject = value
+            if value == selected { popup.select(popup.lastItem) }
+        }
+        popup.target = self
+        popup.action = action
+        popup.controlSize = .regular
+        popup.bezelStyle = .rounded
+        popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
+        return popup
     }
 
     @objc private func openTodayLog() {
@@ -312,6 +430,48 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
 
     @objc private func revealSettings() {
         NSWorkspace.shared.activateFileViewerSelecting([AppSettings.fileURL])
+    }
+
+    @objc private func changeRetention(_ sender: NSPopUpButton) {
+        guard let value = sender.selectedItem?.representedObject as? Int, AppSettings.shared.setLogRetentionDays(value) else { return }
+        PluginService.shared.applyLogRetention()
+    }
+
+    @objc private func changeSegmentSize(_ sender: NSPopUpButton) {
+        guard let value = sender.selectedItem?.representedObject as? Int else { return }
+        AppSettings.shared.setLogSegmentBytes(value)
+    }
+
+    @objc private func clearLogs() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "清理全部运行日志？"
+        alert.informativeText = "日志文件会被永久删除。后续运行仍会生成新日志。"
+        alert.addButton(withTitle: "清理")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        PluginService.shared.clearRunLogs { [weak self] _ in
+            self?.logSize = ByteCountFormatter.string(fromByteCount: 0, countStyle: .file)
+            self?.rebuild()
+        }
+    }
+
+    @objc private func resetSettings() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "恢复默认设置？"
+        alert.informativeText = "FinderWand 会恢复终端、插件目录、日志、更新与开机自动运行设置。插件目录中的文件不会被移动或删除。"
+        alert.addButton(withTitle: "恢复默认")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard AppSettings.shared.resetUserSettings() else {
+            NSSound.beep()
+            return
+        }
+        LoginItemManager.shared.enable()
+        UpdateChecker.shared.restartAutomaticChecks()
+        PluginService.shared.applyLogRetention()
+        rebuild()
     }
 }
 
@@ -347,6 +507,17 @@ final class AboutSettingsViewController: SettingsPageViewController {
         addSection("版本")
         addCard(title: "当前版本", subtitle: "\(AppInfo.displayVersion) · 渠道 \(AppInfo.channel)",
                 control: button("立即检查更新", action: #selector(checkUpdates)))
+        let automatic = NSSwitch()
+        automatic.state = AppSettings.shared.automaticUpdateChecks ? .on : .off
+        automatic.target = self
+        automatic.action = #selector(toggleAutomaticUpdates(_:))
+        addCard(title: "自动检查更新", subtitle: "发现新版本时发送通知。开发构建不会自动检查。", control: automatic)
+        addCard(title: "检查频率", subtitle: "仅在自动检查开启时生效。", control: updateFrequencyPopup())
+        let preview = NSSwitch()
+        preview.state = AppSettings.shared.receivePreviewUpdates ? .on : .off
+        preview.target = self
+        preview.action = #selector(togglePreviewUpdates(_:))
+        addCard(title: "接收预览版", subtitle: "正式版也会检查更新的预发布版本。", control: preview)
         addCard(title: "发布说明", subtitle: AppInfo.releaseURL.absoluteString,
                 control: button("打开 Release", action: #selector(openRelease)))
         addSection("开源")
@@ -355,6 +526,36 @@ final class AboutSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func checkUpdates() { onCheckUpdates() }
+    @objc private func toggleAutomaticUpdates(_ sender: NSSwitch) {
+        AppSettings.shared.setAutomaticUpdateChecks(sender.state == .on)
+        UpdateChecker.shared.restartAutomaticChecks()
+    }
+
+    @objc private func togglePreviewUpdates(_ sender: NSSwitch) {
+        AppSettings.shared.setReceivePreviewUpdates(sender.state == .on)
+    }
+
+    private func updateFrequencyPopup() -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for days in AppSettings.updateCheckDayOptions {
+            popup.addItem(withTitle: days == 1 ? "每天" : "每 \(days) 天")
+            popup.lastItem?.representedObject = days
+            if days == AppSettings.shared.updateCheckIntervalDays { popup.select(popup.lastItem) }
+        }
+        popup.target = self
+        popup.action = #selector(changeUpdateFrequency(_:))
+        popup.bezelStyle = .rounded
+        popup.controlSize = .regular
+        popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
+        return popup
+    }
+
+    @objc private func changeUpdateFrequency(_ sender: NSPopUpButton) {
+        guard let days = sender.selectedItem?.representedObject as? Int else { return }
+        AppSettings.shared.setUpdateCheckIntervalDays(days)
+        UpdateChecker.shared.restartAutomaticChecks()
+    }
+
     @objc private func openRelease() { NSWorkspace.shared.open(AppInfo.releaseURL) }
     @objc private func openRepository() { NSWorkspace.shared.open(AppInfo.repositoryURL) }
 }

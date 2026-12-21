@@ -15,6 +15,11 @@ final class AppSettings {
 
     /// 插件目录默认值（以 `~` 字面值写入 JSON，便于查看与手改）
     static let defaultPluginsDirectoryValue = "~/.config/FinderWandPlugins"
+    static let defaultLogRetentionDays = 7
+    static let defaultLogSegmentBytes = 1024 * 1024
+    static let logRetentionDayOptions = [3, 7, 14, 30]
+    static let logSegmentByteOptions = [512 * 1024, 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024]
+    static let updateCheckDayOptions = [1, 3, 7, 15]
 
     /// App 配置目录：真实 home 下的 `~/.config/FinderWand`
     static let configDirectory: URL = URL(fileURLWithPath: FWIPC.realHomeDirectory, isDirectory: true)
@@ -76,8 +81,80 @@ final class AppSettings {
     @discardableResult
     func setPluginsDirectory(_ raw: String) -> Bool {
         guard AppSettings.resolveDirectory(raw) != nil else { return false }
-        set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
-        return true
+        return set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    var logRetentionDays: Int {
+        AppSettings.allowed(snapshot()["logRetentionDays"] as? Int,
+                            options: AppSettings.logRetentionDayOptions,
+                            fallback: AppSettings.defaultLogRetentionDays)
+    }
+
+    @discardableResult
+    func setLogRetentionDays(_ days: Int) -> Bool {
+        guard AppSettings.logRetentionDayOptions.contains(days) else { return false }
+        return set("logRetentionDays", days)
+    }
+
+    var logSegmentBytes: Int {
+        AppSettings.allowed(snapshot()["logSegmentBytes"] as? Int,
+                            options: AppSettings.logSegmentByteOptions,
+                            fallback: AppSettings.defaultLogSegmentBytes)
+    }
+
+    @discardableResult
+    func setLogSegmentBytes(_ bytes: Int) -> Bool {
+        guard AppSettings.logSegmentByteOptions.contains(bytes) else { return false }
+        return set("logSegmentBytes", bytes)
+    }
+
+    var automaticUpdateChecks: Bool {
+        snapshot()["automaticUpdateChecks"] as? Bool ?? true
+    }
+
+    @discardableResult
+    func setAutomaticUpdateChecks(_ enabled: Bool) -> Bool {
+        set("automaticUpdateChecks", enabled)
+    }
+
+    var updateCheckIntervalDays: Int {
+        AppSettings.allowed(snapshot()["updateCheckIntervalDays"] as? Int,
+                            options: AppSettings.updateCheckDayOptions,
+                            fallback: 1)
+    }
+
+    @discardableResult
+    func setUpdateCheckIntervalDays(_ days: Int) -> Bool {
+        guard AppSettings.updateCheckDayOptions.contains(days) else { return false }
+        return set("updateCheckIntervalDays", days)
+    }
+
+    var receivePreviewUpdates: Bool {
+        snapshot()["receivePreviewUpdates"] as? Bool ?? false
+    }
+
+    @discardableResult
+    func setReceivePreviewUpdates(_ enabled: Bool) -> Bool {
+        set("receivePreviewUpdates", enabled)
+    }
+
+    @discardableResult
+    func resetUserSettings() -> Bool {
+        let defaults: [String: Any] = [
+            "terminalApp": "terminal",
+            "pluginsDirectory": AppSettings.defaultPluginsDirectoryValue,
+            "logRetentionDays": AppSettings.defaultLogRetentionDays,
+            "logSegmentBytes": AppSettings.defaultLogSegmentBytes,
+            "automaticUpdateChecks": true,
+            "updateCheckIntervalDays": 1,
+            "receivePreviewUpdates": false
+        ]
+        return update(defaults)
+    }
+
+    private static func allowed(_ value: Int?, options: [Int], fallback: Int) -> Int {
+        guard let value, options.contains(value) else { return fallback }
+        return value
     }
 
     /// 把配置中的路径展开为绝对 URL；只接受 `~`、`~/...` 与绝对路径，相对路径视为非法
@@ -105,16 +182,25 @@ final class AppSettings {
         queue.sync { values }
     }
 
-    private func set(_ key: String, _ value: Any?) {
+    @discardableResult
+    private func set(_ key: String, _ value: Any?) -> Bool {
+        update([key: value as Any])
+    }
+
+    @discardableResult
+    private func update(_ changes: [String: Any]) -> Bool {
         queue.sync {
             var copy = values
-            if let value {
-                copy[key] = value
-            } else {
-                copy.removeValue(forKey: key)
+            for (key, value) in changes {
+                if value is NSNull {
+                    copy.removeValue(forKey: key)
+                } else {
+                    copy[key] = value
+                }
             }
-            guard AppSettings.write(copy) else { return }
+            guard AppSettings.write(copy) else { return false }
             values = copy
+            return true
         }
     }
 

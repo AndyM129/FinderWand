@@ -12,7 +12,12 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         addCard(title: "默认终端", subtitle: "插件未指定终端时，FinderWand 会在这里选择的终端中运行命令。", control: configureTerminalPopup())
         let pluginsDirectory = AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         addSection("插件")
-        addCard(title: "插件目录", subtitle: pluginsDirectory, control: button("在 Finder 中显示", action: #selector(openPluginDirectory)))
+        addCard(title: "插件目录", subtitle: "\(pluginsDirectory) · 修改后重启生效",
+                control: buttons([("选择…", #selector(choosePluginDirectory)),
+                                  ("打开", #selector(openPluginDirectory)),
+                                  ("默认", #selector(restorePluginDirectory))]))
+        addCard(title: "工具栏 App 目录", subtitle: ToolbarButtonManager.shared.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
+                control: button("打开", action: #selector(openToolbarDirectory)))
     }
 
     private func configureLoginSwitch() -> NSSwitch {
@@ -55,5 +60,36 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         let directory = AppInfo.pluginDirectory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         NSWorkspace.shared.open(directory)
+    }
+
+    @objc private func choosePluginDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "选择"
+        panel.message = "选择 FinderWand 插件目录。现有插件文件不会被迁移。"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        saveDirectory(url.path)
+    }
+
+    @objc private func restorePluginDirectory() {
+        saveDirectory(AppSettings.defaultPluginsDirectoryValue)
+    }
+
+    @objc private func openToolbarDirectory() {
+        let directory = ToolbarButtonManager.shared.directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(directory)
+    }
+
+    private func saveDirectory(_ path: String) {
+        guard AppSettings.shared.setPluginsDirectory(path) else {
+            NSSound.beep()
+            return
+        }
+        rebuild()
+        UserNotifier.notify(title: "FinderWand", body: "插件目录已保存，重启 FinderWand 后生效")
     }
 }

@@ -16,10 +16,10 @@ final class SettingsWindowController: NSWindowController {
                                           target: nil, action: nil)
     private var detailViewController: NSViewController?
 
-    private let onCheckUpdates: () -> Void
+    private let actions: SettingsActions
 
-    init(onCheckUpdates: @escaping () -> Void) {
-        self.onCheckUpdates = onCheckUpdates
+    init(actions: SettingsActions) {
+        self.actions = actions
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -120,11 +120,11 @@ final class SettingsWindowController: NSWindowController {
         let controller: NSViewController
         switch page {
         case .general: controller = GeneralSettingsViewController()
-        case .plugins: controller = PluginsSettingsViewController()
+        case .plugins: controller = PluginsSettingsViewController(actions: actions)
         case .permissions: controller = PermissionsSettingsViewController()
         case .advanced: controller = AdvancedSettingsViewController()
         case .help: controller = HelpSettingsViewController()
-        case .about: controller = AboutSettingsViewController(onCheckUpdates: onCheckUpdates)
+        case .about: controller = AboutSettingsViewController(onCheckUpdates: actions.checkForUpdates)
         }
         pageTitle.stringValue = page.title
         detailViewController?.view.removeFromSuperview()

@@ -8,9 +8,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
 
     /// 设置窗口控制器，关闭窗口后仍保留以维持导航位置。
-    private lazy var settingsWindowController = SettingsWindowController { [weak self] in
-        self?.menuBarController?.checkForUpdates()
-    }
+    private lazy var settingsWindowController = SettingsWindowController(actions: SettingsActions(
+        checkForUpdates: { [weak self] in self?.menuBarController?.checkForUpdates() },
+        newPlugin: { [weak self] in self?.menuBarController?.newPluginFromTemplate() },
+        installFromGitHub: { [weak self] in self?.menuBarController?.installFromRepo() },
+        installFromDirectory: { [weak self] in self?.menuBarController?.importPluginFromDirectory() },
+        showPluginDetail: { [weak self] plugin in self?.menuBarController?.showPluginDetail(plugin: plugin) },
+        exportPlugin: { [weak self] folder in self?.menuBarController?.exportPlugin(folder: folder) },
+        uninstallPlugin: { [weak self] folder in self?.menuBarController?.uninstallPlugin(folder: folder) },
+        generateToolbarButton: { [weak self] plugin in self?.menuBarController?.generateToolbarButton(plugin: plugin) },
+        removeToolbarButton: { [weak self] plugin in self?.menuBarController?.removeToolbarButton(plugin: plugin) }
+    ))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menuBarController = MenuBarController { [weak self] in
