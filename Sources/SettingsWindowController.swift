@@ -89,7 +89,8 @@ final class SettingsWindowController: NSWindowController {
             pageTitle.topAnchor.constraint(equalTo: detailContainer.topAnchor, constant: 32),
             pageTitle.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
             pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: detailContainer.trailingAnchor, constant: -34),
-            pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor, constant: 26),
+            // 首个内容项位于渐变层之后，静止状态不应被页头遮住。
+            pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor, constant: 40),
             pageContentContainer.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
             pageContentContainer.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor, constant: -34),
             pageContentContainer.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor, constant: -34),
@@ -97,7 +98,7 @@ final class SettingsWindowController: NSWindowController {
             headerFade.topAnchor.constraint(equalTo: pageTitle.bottomAnchor, constant: 2),
             headerFade.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
             headerFade.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
-            headerFade.heightAnchor.constraint(equalToConstant: 36)
+            headerFade.heightAnchor.constraint(equalToConstant: 28)
         ])
         window?.contentView = root
     }
