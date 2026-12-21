@@ -43,6 +43,44 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    #if DEBUG
+    /// 调试自检：打开某插件详情页并汇报正文布局结果，用于在无法截图时确认页面不是空白。
+    func debugInspectPluginDetail(path: String) -> String {
+        showSettings()
+        if let width = Double(UserDefaults.standard.string(forKey: "FWDebugInspectWidth") ?? ""), let window {
+            var frame = window.frame
+            frame.size.width = width
+            window.setFrame(frame, display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        show(route: .pluginDetail(path), recordHistory: true)
+        guard let page = detailViewController as? SettingsPageViewController else { return "no-page" }
+        page.view.layoutSubtreeIfNeeded()
+        page.view.superview?.layoutSubtreeIfNeeded()
+        window?.contentView?.layoutSubtreeIfNeeded()
+        page.view.layoutSubtreeIfNeeded()
+        let content = page.content
+        let size = content.fittingSize
+        let scroll = page.view as? NSScrollView
+        let documentHeight = scroll?.documentView?.frame.height ?? 0
+        let rows = content.arrangedSubviews.map { "\(type(of: $0))=\(Int($0.frame.width))x\(Int($0.frame.height))" }.joined(separator: ",")
+        var chipLines: [String] = []
+        func collectChips(_ view: NSView) {
+            if let wrap = view as? WrappingChipsView {
+                let lines = Set(wrap.subviews.map { Int($0.frame.minY) }).count
+                let overflow = wrap.subviews.contains { $0.frame.maxX > wrap.bounds.width + 0.5 }
+                chipLines.append("\(wrap.subviews.count)chips/\(lines)lines/w\(Int(wrap.bounds.width))\(overflow ? "/OVERFLOW" : "")")
+            }
+            view.subviews.forEach(collectChips)
+        }
+        collectChips(content)
+        return "title=\(pageTitle.stringValue) arranged=\(content.arrangedSubviews.count) "
+            + "window=\(Int(window?.frame.width ?? 0)) "
+            + "fitting=\(Int(size.width))x\(Int(size.height)) frame=\(Int(content.frame.width))x\(Int(content.frame.height)) "
+            + "document=\(Int(documentHeight)) viewport=\(Int(scroll?.contentSize.height ?? 0)) rows=[\(rows)] chips=[\(chipLines.joined(separator: " "))]"
+    }
+    #endif
+
     private func configureWindowContent() {
         let root = NSView()
         root.wantsLayer = true

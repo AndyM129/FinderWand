@@ -44,6 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.bool(forKey: "FWDebugCheckUpdateOnLaunch") {
             menuBarController?.checkForUpdates()
         }
+        // 调试：`-FWDebugInspectPluginDetail <main.sh 路径>` 打开该插件详情页，把布局结果写入 /tmp 后退出
+        if let path = UserDefaults.standard.string(forKey: "FWDebugInspectPluginDetail") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                let report = self?.settingsWindowController.debugInspectPluginDetail(path: path) ?? "no-controller"
+                try? report.write(toFile: "/tmp/finderwand-detail-inspect.txt", atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+        }
         #endif
     }
 }

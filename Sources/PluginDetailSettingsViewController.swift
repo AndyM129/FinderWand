@@ -98,7 +98,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         saveButton = nil
         revertButton = nil
         content.spacing = 0
-        content.addArrangedSubview(summary())
+        addStretched(summary())
         content.setCustomSpacing(22, after: content.arrangedSubviews.last!)
         addStretched(tabBar())
         content.setCustomSpacing(18, after: content.arrangedSubviews.last!)
@@ -132,15 +132,15 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         var chips: [String] = metadata.entries.map { $0 == .contextMenu ? "右键菜单" : "工具栏" }.sorted()
         chips.append(metadata.schemaRejection(pluginID: plugin.id) == nil ? "schema 2 兼容" : "需升级到 schema 2")
         chips += metadata.tags
-        let chipRow = NSStackView(views: chips.map(chip))
-        chipRow.orientation = .horizontal
-        chipRow.spacing = 6
+        let chipRow = WrappingChipsView(chips: chips.map(chip))
 
         let stack = NSStackView(views: [meta, description, chipRow])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.setCustomSpacing(12, after: description)
+        chipRow.translatesAutoresizingMaskIntoConstraints = false
+        chipRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         description.translatesAutoresizingMaskIntoConstraints = false
         description.widthAnchor.constraint(lessThanOrEqualToConstant: 620).isActive = true
         return stack
@@ -234,10 +234,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     private func addMetadataRow(key: String, value: String) {
         let valueView: NSView
         if let items = PluginMetadataStore.arrayItems(value), !items.isEmpty {
-            let row = NSStackView(views: items.map(chip))
-            row.orientation = .horizontal
-            row.spacing = 6
-            valueView = row
+            valueView = WrappingChipsView(chips: items.map(chip))
         } else if let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
             let link = NSButton(title: value, target: self, action: #selector(openLink(_:)))
             link.isBordered = false
@@ -267,14 +264,18 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         row.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(keyLabel)
         row.addSubview(valueView)
+        let wraps = valueView is WrappingChipsView
         NSLayoutConstraint.activate([
-            row.heightAnchor.constraint(equalToConstant: 40),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 40),
             keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 22),
             keyLabel.widthAnchor.constraint(equalToConstant: 120),
-            keyLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            keyLabel.topAnchor.constraint(equalTo: row.topAnchor, constant: 12),
             valueView.leadingAnchor.constraint(equalTo: keyLabel.trailingAnchor, constant: 12),
-            valueView.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -22),
-            valueView.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+            wraps
+                ? valueView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -22)
+                : valueView.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -22),
+            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: wraps ? 10 : 12),
+            valueView.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor, constant: -10)
         ])
         addRow(row)
     }
@@ -289,7 +290,10 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
                 addCard(title: "暂无 \(fileName)", subtitle: "点击右上角的编辑按钮可创建该文件。")
                 return
             }
-            let attributed = isScript ? monospaced(text) : MarkdownRenderer.render(text)
+            let attributed = isScript
+                ? ShellHighlighter.highlight(text, font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+                                             baseColor: SettingsTheme.primaryText)
+                : MarkdownRenderer.render(text)
             addStretched(textPanel(attributed: attributed, editable: false))
             return
         }
