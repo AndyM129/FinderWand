@@ -46,6 +46,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     #if DEBUG
     /// 调试自检：打开某插件详情页并汇报正文布局结果，用于在无法截图时确认页面不是空白。
     func debugInspectPluginDetail(path: String) -> String {
+        if path.hasPrefix("history:") {
+            // 模拟：通用 → 插件 → 详情 → 后退 → 后退 → 前进 → 前进 → 后退，每步记录内容区里的页面视图数
+            let detail = String(path.dropFirst("history:".count))
+            showSettings()
+            var steps: [String] = []
+            func record(_ name: String) {
+                window?.contentView?.layoutSubtreeIfNeeded()
+                steps.append("\(name)=\(pageContentContainer.subviews.count)")
+            }
+            show(route: .page(.plugins), recordHistory: true); record("plugins")
+            show(route: .pluginDetail(detail), recordHistory: true); record("detail")
+            goBack(); record("back")
+            goBack(); record("back")
+            goForward(); record("forward")
+            goForward(); record("forward")
+            goBack(); record("back")
+            return steps.joined(separator: " ") + " title=\(pageTitle.stringValue)"
+        }
         if path == "all" {
             showSettings()
             return SettingsPage.allCases.map { page -> String in
@@ -180,8 +198,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window?.contentView = root
     }
 
-    private func show(route: SettingsRoute, recordHistory: Bool) {
-        guard canLeaveCurrentPage() else {
+    private func show(route: SettingsRoute, recordHistory: Bool, checkLeave: Bool = true) {
+        guard !checkLeave || canLeaveCurrentPage() else {
             sidebar.select(page: history.current.rootPage)
             return
         }
@@ -223,7 +241,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         pageTitle.stringValue = title
         updateHeader(for: controller)
-        detailViewController?.view.removeFromSuperview()
+        // 移除内容区里的所有旧页面视图；只移除记录中的上一页会在引用丢失时留下残影，叠在新页面上
+        pageContentContainer.subviews.forEach { $0.removeFromSuperview() }
         detailViewController = controller
         let detail = controller.view
         detail.translatesAutoresizingMaskIntoConstraints = false
@@ -278,13 +297,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     @objc private func goBack() {
         guard canLeaveCurrentPage() else { return }
         guard let route = history.goBack() else { return }
-        showWithoutLeaveCheck(route: route)
+        show(route: route, recordHistory: false, checkLeave: false)
     }
 
     @objc private func goForward() {
         guard canLeaveCurrentPage() else { return }
         guard let route = history.goForward() else { return }
-        showWithoutLeaveCheck(route: route)
+        show(route: route, recordHistory: false, checkLeave: false)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -293,13 +312,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func canLeaveCurrentPage() -> Bool {
         (detailViewController as? SettingsPageViewController)?.canLeavePage() ?? true
-    }
-
-    private func showWithoutLeaveCheck(route: SettingsRoute) {
-        let currentController = detailViewController
-        detailViewController = nil
-        show(route: route, recordHistory: false)
-        if detailViewController == nil { detailViewController = currentController }
     }
 }
 
