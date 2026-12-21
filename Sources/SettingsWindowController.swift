@@ -8,6 +8,7 @@ final class SettingsWindowController: NSWindowController {
     private let detailContainer = NSView()
     private let pageTitle = NSTextField(labelWithString: "")
     private let pageContentContainer = NSView()
+    private let headerBackground = NSView()
     private let headerFade = SettingsHeaderFadeView()
     private let backButton = NSButton(image: NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "后退")!,
                                        target: nil, action: nil)
@@ -54,6 +55,9 @@ final class SettingsWindowController: NSWindowController {
         pageTitle.textColor = SettingsTheme.primaryText
         pageTitle.translatesAutoresizingMaskIntoConstraints = false
         pageContentContainer.translatesAutoresizingMaskIntoConstraints = false
+        headerBackground.wantsLayer = true
+        headerBackground.layer?.backgroundColor = SettingsTheme.mainBackground.cgColor
+        headerBackground.translatesAutoresizingMaskIntoConstraints = false
         headerFade.translatesAutoresizingMaskIntoConstraints = false
         let navigation = NSStackView(views: [backButton, forwardButton])
         navigation.orientation = .horizontal
@@ -85,6 +89,7 @@ final class SettingsWindowController: NSWindowController {
             navigation.topAnchor.constraint(equalTo: root.topAnchor, constant: 5)
         ])
         detailContainer.addSubview(pageContentContainer)
+        detailContainer.addSubview(headerBackground)
         detailContainer.addSubview(pageTitle)
         detailContainer.addSubview(headerFade)
         NSLayoutConstraint.activate([
@@ -93,15 +98,18 @@ final class SettingsWindowController: NSWindowController {
             pageTitle.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
             pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: detailContainer.trailingAnchor, constant: -34),
             // 首个内容项位于渐变层之后，静止状态不应被页头遮住。
-            pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor, constant: 40),
+            pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor),
             pageContentContainer.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
             pageContentContainer.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor, constant: -34),
-            pageContentContainer.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor, constant: -34),
-            // 固定渐变层让滚入页头区域的内容自然淡出。
-            headerFade.topAnchor.constraint(equalTo: pageTitle.bottomAnchor, constant: 2),
+            pageContentContainer.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor),
+            headerBackground.topAnchor.constraint(equalTo: detailContainer.topAnchor),
+            headerBackground.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
+            headerBackground.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
+            headerBackground.bottomAnchor.constraint(equalTo: pageTitle.bottomAnchor),
+            headerFade.topAnchor.constraint(equalTo: pageTitle.bottomAnchor),
             headerFade.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
             headerFade.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
-            headerFade.heightAnchor.constraint(equalToConstant: 28)
+            headerFade.heightAnchor.constraint(equalToConstant: SettingsLayout.headerFadeHeight)
         ])
         window?.contentView = root
     }
@@ -283,6 +291,11 @@ enum SettingsTheme {
     static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)
 }
 
+enum SettingsLayout {
+    static let headerFadeHeight: CGFloat = 40
+    static let contentBottomInset: CGFloat = 34
+}
+
 /// 固定在页头下方的渐变遮罩。内容列表滚动进入此区域时仍可辨认但会逐步淡出。
 private final class SettingsHeaderFadeView: NSView {
     private let gradient = CAGradientLayer()
@@ -295,8 +308,8 @@ private final class SettingsHeaderFadeView: NSView {
             SettingsTheme.mainBackground.withAlphaComponent(0).cgColor
         ]
         gradient.locations = [0, 1]
-        gradient.startPoint = CGPoint(x: 0.5, y: 0)
-        gradient.endPoint = CGPoint(x: 0.5, y: 1)
+        gradient.startPoint = CGPoint(x: 0.5, y: 1)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0)
         layer?.addSublayer(gradient)
     }
 

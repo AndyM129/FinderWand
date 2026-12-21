@@ -7,6 +7,7 @@ import UserNotifications
 class SettingsPageViewController: NSViewController {
     private let content = NSStackView()
     private var currentGroup: NSStackView?
+    private var didSetInitialScrollPosition = false
 
     override func loadView() {
         let scrollView = NSScrollView()
@@ -15,6 +16,10 @@ class SettingsPageViewController: NSViewController {
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.contentView.drawsBackground = false
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: SettingsLayout.headerFadeHeight, left: 0,
+                                                bottom: SettingsLayout.contentBottomInset, right: 0)
+        scrollView.scrollerInsets = scrollView.contentInsets
 
         let document = FlippedView()
         content.orientation = .vertical
@@ -39,6 +44,11 @@ class SettingsPageViewController: NSViewController {
         let width = scrollView.contentSize.width
         document.frame.size.width = width
         document.frame.size.height = max(scrollView.contentSize.height, content.fittingSize.height)
+        if !didSetInitialScrollPosition {
+            didSetInitialScrollPosition = true
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
     }
 
     func buildContent() {}
