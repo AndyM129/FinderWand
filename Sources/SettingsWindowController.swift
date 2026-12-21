@@ -6,6 +6,8 @@ final class SettingsWindowController: NSWindowController {
     private var history = SettingsNavigationHistory()
     private let sidebar = SettingsSidebarView()
     private let detailContainer = NSView()
+    private let pageTitle = NSTextField(labelWithString: "")
+    private let pageContentContainer = NSView()
     private let backButton = NSButton(image: NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "后退")!,
                                        target: nil, action: nil)
     private let forwardButton = NSButton(image: NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: "前进")!,
@@ -44,6 +46,10 @@ final class SettingsWindowController: NSWindowController {
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.onSelect = { [weak self] page in self?.show(page: page, recordHistory: true) }
         detailContainer.translatesAutoresizingMaskIntoConstraints = false
+        pageTitle.font = .systemFont(ofSize: 28, weight: .bold)
+        pageTitle.textColor = SettingsTheme.primaryText
+        pageTitle.translatesAutoresizingMaskIntoConstraints = false
+        pageContentContainer.translatesAutoresizingMaskIntoConstraints = false
         let navigation = NSStackView(views: [backButton, forwardButton])
         navigation.orientation = .horizontal
         navigation.spacing = 8
@@ -73,6 +79,18 @@ final class SettingsWindowController: NSWindowController {
             // 22pt 点击区域以标题栏 16pt 中线为中心，和红绿灯的圆心对齐。
             navigation.topAnchor.constraint(equalTo: root.topAnchor, constant: 5)
         ])
+        detailContainer.addSubview(pageTitle)
+        detailContainer.addSubview(pageContentContainer)
+        NSLayoutConstraint.activate([
+            // 页头与内容区共用 44pt 外边距，页头固定在内容滚动层之外。
+            pageTitle.topAnchor.constraint(equalTo: detailContainer.topAnchor, constant: 44),
+            pageTitle.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 44),
+            pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: detailContainer.trailingAnchor, constant: -44),
+            pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor, constant: 20),
+            pageContentContainer.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 44),
+            pageContentContainer.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor, constant: -44),
+            pageContentContainer.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor, constant: -44)
+        ])
         window?.contentView = root
     }
 
@@ -82,16 +100,17 @@ final class SettingsWindowController: NSWindowController {
         let controller: NSViewController = page == .general
             ? GeneralSettingsViewController()
             : PlaceholderSettingsViewController(page: page)
+        pageTitle.stringValue = page.title
         detailViewController?.view.removeFromSuperview()
         detailViewController = controller
         let detail = controller.view
         detail.translatesAutoresizingMaskIntoConstraints = false
-        detailContainer.addSubview(detail)
+        pageContentContainer.addSubview(detail)
         NSLayoutConstraint.activate([
-            detail.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
-            detail.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
-            detail.topAnchor.constraint(equalTo: detailContainer.topAnchor),
-            detail.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor)
+            detail.leadingAnchor.constraint(equalTo: pageContentContainer.leadingAnchor),
+            detail.trailingAnchor.constraint(equalTo: pageContentContainer.trailingAnchor),
+            detail.topAnchor.constraint(equalTo: pageContentContainer.topAnchor),
+            detail.bottomAnchor.constraint(equalTo: pageContentContainer.bottomAnchor)
         ])
         backButton.isEnabled = history.canGoBack
         forwardButton.isEnabled = history.canGoForward
@@ -241,21 +260,18 @@ private final class PlaceholderSettingsViewController: NSViewController {
     required init?(coder: NSCoder) { nil }
     override func loadView() {
         view = NSView()
-        let title = NSTextField(labelWithString: page.title)
-        title.font = .systemFont(ofSize: 28, weight: .bold)
-        title.textColor = SettingsTheme.primaryText
         let message = NSTextField(labelWithString: "此模块将在后续迭代中实现。")
         message.font = .systemFont(ofSize: 13)
         message.textColor = SettingsTheme.secondaryText
-        let stack = NSStackView(views: [title, message])
+        let stack = NSStackView(views: [message])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 58),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 44)
+            stack.topAnchor.constraint(equalTo: view.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         ])
     }
 }

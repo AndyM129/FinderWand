@@ -7,9 +7,6 @@ final class GeneralSettingsViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
-        let title = NSTextField(labelWithString: "通用")
-        title.font = .systemFont(ofSize: 28, weight: .bold)
-        title.textColor = SettingsTheme.primaryText
         let lifecycleCard = settingCard(title: "开机自动运行", subtitle: "登录 Mac 后自动启动 FinderWand，保持 Finder 右键菜单可用。", control: configureLoginSwitch())
         let terminalCard = settingCard(title: "默认终端", subtitle: "插件未指定终端时，FinderWand 会在这里选择的终端中运行命令。", control: configureTerminalPopup())
         let pluginsDirectory = AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
@@ -17,16 +14,16 @@ final class GeneralSettingsViewController: NSViewController {
         openDirectory.bezelStyle = .rounded
         openDirectory.controlSize = .large
         let pluginsCard = settingCard(title: "插件目录", subtitle: pluginsDirectory, control: openDirectory)
-        let content = NSStackView(views: [title, sectionLabel("应用生命周期"), lifecycleCard, sectionLabel("终端"), terminalCard, sectionLabel("插件"), pluginsCard])
+        let content = NSStackView(views: [sectionLabel("应用生命周期"), lifecycleCard, sectionLabel("终端"), terminalCard, sectionLabel("插件"), pluginsCard])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 10
         content.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(content)
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: view.topAnchor, constant: 58),
-            content.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 44),
-            content.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -44),
+            content.topAnchor.constraint(equalTo: view.topAnchor),
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             lifecycleCard.widthAnchor.constraint(equalTo: content.widthAnchor),
             terminalCard.widthAnchor.constraint(equalTo: content.widthAnchor),
             pluginsCard.widthAnchor.constraint(equalTo: content.widthAnchor)
