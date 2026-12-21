@@ -13,11 +13,11 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         let pluginsDirectory = AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         addSection("插件")
         addCard(title: "插件目录", subtitle: "\(pluginsDirectory) · 修改后重启生效",
-                control: buttons([("选择…", #selector(choosePluginDirectory)),
-                                  ("打开", #selector(openPluginDirectory)),
-                                  ("默认", #selector(restorePluginDirectory))]))
+                control: buttons([("选择目录…", #selector(choosePluginDirectory)),
+                                  ("在 Finder 中显示", #selector(openPluginDirectory)),
+                                  ("恢复默认", #selector(restorePluginDirectory))]))
         addCard(title: "工具栏 App 目录", subtitle: ToolbarButtonManager.shared.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                control: button("打开", action: #selector(openToolbarDirectory)))
+                control: button("在 Finder 中显示", action: #selector(openToolbarDirectory)))
     }
 
     private func configureLoginSwitch() -> NSSwitch {
@@ -55,8 +55,12 @@ final class GeneralSettingsViewController: SettingsPageViewController {
             alert.alertStyle = .warning
             alert.messageText = wantsOn ? "无法开启开机自动运行" : "无法关闭开机自动运行"
             alert.informativeText = "\(failure)\n\n可在「系统设置 → 通用 → 登录项与扩展」中手动调整。"
-            alert.addButton(withTitle: "好")
-            alert.runModal()
+            alert.addButton(withTitle: "打开登录项设置")
+            alert.addButton(withTitle: "取消")
+            if alert.runModal() == .alertFirstButtonReturn,
+               let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
         }
     }
 

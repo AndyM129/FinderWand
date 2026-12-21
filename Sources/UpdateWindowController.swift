@@ -143,7 +143,7 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     private func buildFailed(_ message: String, update: UpdateInfo?) {
         body.addArrangedSubview(title("更新未完成"))
         body.addArrangedSubview(caption(message))
-        var items: [(String, Selector, String)] = [("好", #selector(close), "\r")]
+        var items: [(String, Selector, String)] = [("关闭", #selector(close), "\r")]
         if update != nil { items.insert(("前往下载页", #selector(openPage), ""), at: 0) }
         addButtons(items)
     }

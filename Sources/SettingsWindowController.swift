@@ -46,6 +46,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     #if DEBUG
     /// 调试自检：打开某插件详情页并汇报正文布局结果，用于在无法截图时确认页面不是空白。
     func debugInspectPluginDetail(path: String) -> String {
+        if path == "a11y" {
+            // 自检：侧栏的读屏角色与标签，以及键盘上下键切换页面
+            showSettings()
+            show(route: .page(.general), recordHistory: true)
+            var report: [String] = []
+            report.append("sidebarRole=\(sidebar.accessibilityRole()?.rawValue ?? "nil")")
+            let rows = (sidebar.accessibilityChildren() as? [NSView]) ?? []
+            report.append("rows=\(rows.map { "\($0.accessibilityRole()?.rawValue ?? "?"):\($0.accessibilityLabel() ?? "?")" })")
+            report.append("selected=\((sidebar.accessibilitySelectedChildren() as? [NSView])?.compactMap { $0.accessibilityLabel() } ?? [])")
+            report.append("acceptsFocus=\(sidebar.acceptsFirstResponder) becameFirst=\(window?.makeFirstResponder(sidebar) ?? false)")
+            func press(_ keyCode: UInt16) {
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                   windowNumber: window?.windowNumber ?? 0, context: nil,
+                                                   characters: "", charactersIgnoringModifiers: "",
+                                                   isARepeat: false, keyCode: keyCode) else { return }
+                window?.sendEvent(event)
+            }
+            press(125); report.append("down→\(pageTitle.stringValue)")
+            press(125); report.append("down→\(pageTitle.stringValue)")
+            press(126); report.append("up→\(pageTitle.stringValue)")
+            report.append("firstResponderIsSidebar=\(window?.firstResponder === sidebar)")
+            return report.joined(separator: " ")
+        }
         if path.hasPrefix("history:") {
             // 模拟：通用 → 插件 → 详情 → 后退 → 后退 → 前进 → 前进 → 后退，每步记录内容区里的页面视图数
             let detail = String(path.dropFirst("history:".count))
@@ -289,6 +312,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         button.target = self
         button.action = action
         button.toolTip = tooltip
+        button.setAccessibilityLabel(tooltip)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.widthAnchor.constraint(equalToConstant: 22).isActive = true
         button.heightAnchor.constraint(equalToConstant: 22).isActive = true
@@ -345,29 +369,83 @@ private final class SettingsSidebarItem: NSControl {
     }
 
     required init?(coder: NSCoder) { nil }
-    override func mouseUp(with event: NSEvent) { sendAction(action, to: target) }
+    override func mouseUp(with event: NSEvent) {
+        // 点击后把键盘焦点交给侧栏，之后可以直接用上下键切换
+        window?.makeFirstResponder(superview?.superview)
+        sendAction(action, to: target)
+    }
 
     private func updateAppearance() {
         layer?.backgroundColor = (isSelected ? SettingsTheme.sidebarSelection : .clear).cgColor
-        let color = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
-        label.textColor = color
-        icon.contentTintColor = color
+        label.textColor = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
+        // 选中项图标用系统强调色，当前页面不只靠背景深浅区分
+        icon.contentTintColor = isSelected ? .controlAccentColor : SettingsTheme.sidebarText
+        setAccessibilitySelected(isSelected)
+    }
+
+    // 读屏：每一项是侧栏列表中的一行，读出页面名
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .row }
+    override func accessibilityLabel() -> String? { page.title }
+    override func accessibilityPerformPress() -> Bool {
+        sendAction(action, to: target)
+        return true
     }
 }
 
 private final class SettingsSidebarView: NSView {
     var onSelect: ((SettingsPage) -> Void)?
     private var items: [SettingsSidebarItem] = []
+    private var selectedPage: SettingsPage = .general
+    private let navigation = NSStackView()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = SettingsTheme.sidebarBackground.cgColor
+        focusRingType = .exterior
         buildContent()
     }
 
     required init?(coder: NSCoder) { nil }
-    func select(page: SettingsPage) { items.forEach { $0.isSelected = $0.page == page } }
+    func select(page: SettingsPage) {
+        selectedPage = page
+        items.forEach { $0.isSelected = $0.page == page }
+    }
+
+    // 键盘：侧栏整体可获得焦点（Tab 进入），上下键在页面间移动
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+
+    override func keyDown(with event: NSEvent) {
+        let pages = SettingsPage.allCases
+        guard let index = pages.firstIndex(of: selectedPage) else { return super.keyDown(with: event) }
+        switch event.keyCode {
+        case 125 where index < pages.count - 1: onSelect?(pages[index + 1])
+        case 126 where index > 0: onSelect?(pages[index - 1])
+        case 125, 126: NSSound.beep()
+        default: super.keyDown(with: event)
+        }
+    }
+
+    // 获得键盘焦点时，在当前选中项外画系统焦点环
+    override func drawFocusRingMask() {
+        guard let item = items.first(where: { $0.page == selectedPage }) else { return }
+        let rect = item.convert(item.bounds, to: self)
+        NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
+    }
+    override var focusRingMaskBounds: NSRect {
+        items.first(where: { $0.page == selectedPage }).map { $0.convert($0.bounds, to: self) } ?? .zero
+    }
+
+    // 读屏：侧栏是一个列表
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "设置分类" }
+    override func accessibilityChildren() -> [Any]? { items }
+    override func accessibilitySelectedChildren() -> [Any]? { items.filter(\.isSelected) }
 
     private func buildContent() {
         let icon = NSImageView(image: NSApp.applicationIconImage)
@@ -392,7 +470,6 @@ private final class SettingsSidebarView: NSView {
         brand.spacing = 10
         brand.translatesAutoresizingMaskIntoConstraints = false
 
-        let navigation = NSStackView()
         navigation.orientation = .vertical
         navigation.spacing = 5
         navigation.translatesAutoresizingMaskIntoConstraints = false
@@ -428,11 +505,13 @@ private final class SettingsSidebarView: NSView {
 }
 
 enum SettingsTheme {
+    // 层次按实测对比度调整：卡片与主背景 1.18:1（原 1.07:1），选中态与侧栏 1.50:1（原 1.09:1，且原值比侧栏更暗）。
+    // 文字对比度保持 4.5:1 以上：次要文字在卡片上 5.09:1，主文字在选中态上 9.92:1。
     static let sidebarBackground = NSColor(calibratedRed: 0.108, green: 0.108, blue: 0.122, alpha: 1)
     static let mainBackground = NSColor(calibratedRed: 0.061, green: 0.061, blue: 0.070, alpha: 1)
-    static let cardBackground = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 1)
-    static let sidebarSelection = NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.084, alpha: 1)
-    static let divider = NSColor(calibratedWhite: 1, alpha: 0.045)
+    static let cardBackground = NSColor(calibratedRed: 0.129, green: 0.129, blue: 0.145, alpha: 1)
+    static let sidebarSelection = NSColor(calibratedRed: 0.227, green: 0.227, blue: 0.247, alpha: 1)
+    static let divider = NSColor(calibratedWhite: 1, alpha: 0.08)
     static let primaryText = NSColor(calibratedWhite: 0.94, alpha: 1)
     static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
     static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)

@@ -59,6 +59,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         let toggle = NSSwitch()
         toggle.state = plugin.metadata.enabled ? .on : .off
         toggle.toolTip = plugin.metadata.enabled ? "已启用，点击停用" : "已停用，点击启用"
+        toggle.setAccessibilityLabel("启用插件")
         toggle.target = self
         toggle.action = #selector(toggleEnabled(_:))
 
@@ -79,6 +80,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         button.symbolConfiguration = .init(pointSize: 15, weight: .regular)
         button.contentTintColor = SettingsTheme.sidebarText
         button.toolTip = tooltip
+        button.setAccessibilityLabel(tooltip)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.widthAnchor.constraint(equalToConstant: 26).isActive = true
         button.heightAnchor.constraint(equalToConstant: 26).isActive = true
@@ -88,6 +90,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     private func updateEditButton() {
         editButton?.contentTintColor = isEditing ? .controlAccentColor : SettingsTheme.sidebarText
         editButton?.toolTip = isEditing ? "结束编辑" : "编辑插件文件"
+        editButton?.setAccessibilityLabel(editButton?.toolTip)
     }
 
     // MARK: - 正文

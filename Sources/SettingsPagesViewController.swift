@@ -127,7 +127,7 @@ class SettingsPageViewController: NSViewController {
         let card = SettingsCardView()
         card.onClick = onClick
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.heightAnchor.constraint(equalToConstant: subtitleLines > 1 ? 86 : 74).isActive = true
+        card.heightAnchor.constraint(equalToConstant: subtitleLines > 1 ? 90 : 74).isActive = true
 
         let titleLabel = SettingsLabel(title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -147,7 +147,7 @@ class SettingsPageViewController: NSViewController {
             titleLine = titleLabel
         }
         let subtitleLabel = SettingsLabel(subtitle)
-        subtitleLabel.font = .systemFont(ofSize: 12)
+        subtitleLabel.font = .systemFont(ofSize: 13)
         subtitleLabel.textColor = SettingsTheme.secondaryText
         subtitleLabel.usesSingleLineMode = subtitleLines == 1
         subtitleLabel.maximumNumberOfLines = subtitleLines
@@ -315,14 +315,14 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         addSection("插件管理")
         addCard(title: "插件目录",
                 subtitle: AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                control: buttons([("在 Finder 中显示", #selector(openPluginDirectory)), ("刷新", #selector(refresh))]))
+                control: buttons([("在 Finder 中显示", #selector(openPluginDirectory)), ("刷新列表", #selector(refresh))]))
         addCard(title: "新增插件", subtitle: "GitHub 来源默认以停用状态安装，请检查后再启用。",
-                control: buttons([("新建", #selector(newPlugin)), ("GitHub", #selector(installGitHub)), ("本地目录", #selector(installDirectory))]))
+                control: buttons([("新建插件", #selector(newPlugin)), ("从 GitHub 安装…", #selector(installGitHub)), ("从本地目录安装…", #selector(installDirectory))]))
 
         let plugins = PluginService.shared.installedPlugins()
         addSection("已安装插件（\(plugins.count)）")
         if plugins.isEmpty {
-            addCard(title: "暂无插件", subtitle: "通过上方“新建”、“GitHub”或“本地目录”添加插件。")
+            addCard(title: "暂无插件", subtitle: "通过上方“新建插件”或安装按钮添加插件。")
         }
         for plugin in plugins {
             let metadata = plugin.metadata
@@ -389,20 +389,20 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     override func buildContent() {
         addSection("系统权限")
         addCard(title: "Finder 扩展", subtitle: FIFinderSyncController.isExtensionEnabled ? "已启用" : "未启用，右键菜单不会出现",
-                control: button("打开设置", action: #selector(openExtensions)))
+                control: button("打开扩展设置", action: #selector(openExtensions)))
         addCard(title: "辅助功能", subtitle: AXIsProcessTrusted() ? "已允许" : "未允许，Finder 原生重命名和 Option 工具栏点击不可用",
-                control: button("打开设置", action: #selector(openAccessibility)))
+                control: button("打开辅助功能设置", action: #selector(openAccessibility)))
         addCard(title: "输入监控", subtitle: CGPreflightListenEventAccess() ? "已允许" : "未允许，无法拦截工具栏 Option 点击",
-                control: button("打开设置", action: #selector(openInputMonitoring)))
-        addCard(title: "通知", subtitle: notificationStatus, control: button("打开设置", action: #selector(openNotifications)))
+                control: button("打开输入监控设置", action: #selector(openInputMonitoring)))
+        addCard(title: "通知", subtitle: notificationStatus, control: button("打开通知设置", action: #selector(openNotifications)))
         addCard(title: "自动化", subtitle: "首次控制 Finder 或终端时由系统询问",
-                control: button("打开设置", action: #selector(openAutomation)))
+                control: button("打开自动化设置", action: #selector(openAutomation)))
         addCard(title: "完全磁盘访问", subtitle: FullDiskAccess.isGranted ? "已允许" : "未允许，插件无法访问受保护目录（按需开启）",
-                control: button("打开设置", action: #selector(openFullDiskAccess)))
+                control: button("打开完全磁盘访问设置", action: #selector(openFullDiskAccess)))
 
         addSection("状态检查")
-        addCard(title: "重新检查", subtitle: "在系统设置中修改权限后，点击刷新状态。",
-                control: button("刷新", action: #selector(recheck)))
+        addCard(title: "权限状态", subtitle: "在系统设置中修改权限后，重新检查以更新状态。",
+                control: button("重新检查", action: #selector(recheck)))
     }
 
     private static func notificationText(_ status: UNAuthorizationStatus) -> String {
@@ -447,7 +447,7 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         addSection("运行日志")
         addCard(title: "日志目录",
                 subtitle: "\(FWRunLog.defaultDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) · 当前 \(logSize)",
-                control: buttons([("今日日志", #selector(openTodayLog)), ("打开目录", #selector(openLogDirectory)), ("清理", #selector(clearLogs))]))
+                control: buttons([("打开今日日志", #selector(openTodayLog)), ("打开目录", #selector(openLogDirectory)), ("清理日志…", #selector(clearLogs))]))
         addCard(title: "保留天数", subtitle: "超过保留期的完整日期日志会被删除。",
                 control: popup(AppSettings.logRetentionDayOptions.map { "\($0) 天" },
                                values: AppSettings.logRetentionDayOptions,
@@ -464,7 +464,7 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         addCard(title: "设置文件", subtitle: AppSettings.fileURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
                 control: button("在 Finder 中显示", action: #selector(revealSettings)))
         addCard(title: "恢复默认设置", subtitle: "恢复终端、插件目录、日志、更新和开机自动运行；不移动插件文件。",
-                control: button("恢复…", action: #selector(resetSettings)))
+                control: button("恢复默认设置…", action: #selector(resetSettings)))
     }
 
     private func popup(_ titles: [String], values: [Int], selected: Int, action: Selector) -> NSPopUpButton {
@@ -515,7 +515,7 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         alert.alertStyle = .warning
         alert.messageText = "清理全部运行日志？"
         alert.informativeText = "日志文件会被永久删除。后续运行仍会生成新日志。"
-        alert.addButton(withTitle: "清理")
+        alert.addButton(withTitle: "清理日志")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         PluginService.shared.clearRunLogs { [weak self] _ in
@@ -552,17 +552,17 @@ final class HelpSettingsViewController: SettingsPageViewController {
 
         addSection("帮助")
         addCard(title: "FinderWand Wiki", subtitle: "查看安装、插件开发、Finder 工具栏和常见问题。",
-                control: button("打开", action: #selector(openWiki)))
+                control: button("打开 Wiki", action: #selector(openWiki)))
         addCard(title: "项目主页", subtitle: AppInfo.repositoryURL.absoluteString,
-                control: button("打开", action: #selector(openRepository)))
+                control: button("打开项目主页", action: #selector(openRepository)))
 
         addSection("反馈")
         addCard(title: "意见反馈", subtitle: "通过邮件发送建议，收件人 \(FeedbackService.address)。",
-                control: button("写邮件", action: #selector(sendSuggestion)))
+                control: button("发送意见…", action: #selector(sendSuggestion)))
         let pending = FeedbackService.unreportedReports().count
         addCard(title: "问题反馈",
                 subtitle: pending > 0 ? "将附带 \(pending) 条未反馈的崩溃与卡顿记录。" : "通过邮件报告问题；暂无未反馈的崩溃与卡顿记录。",
-                control: button("写邮件", action: #selector(sendIssue)))
+                control: button("报告问题…", action: #selector(sendIssue)))
         addCard(title: "GitHub Issues", subtitle: "公开提交问题。请不要附带含隐私信息的日志。",
                 control: button("新建 Issue", action: #selector(openIssues)))
 
