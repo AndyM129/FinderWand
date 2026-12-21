@@ -19,7 +19,7 @@ class SettingsPageViewController: NSViewController {
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsets(top: SettingsLayout.headerFadeHeight, left: 0,
                                                 bottom: SettingsLayout.contentBottomInset, right: 0)
-        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 2)
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
 
         let document = FlippedView()
         content.orientation = .vertical
@@ -29,8 +29,8 @@ class SettingsPageViewController: NSViewController {
         document.addSubview(content)
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: document.topAnchor),
-            content.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -SettingsLayout.contentTrailingInset),
+            content.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: SettingsLayout.contentHorizontalInset),
+            content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -SettingsLayout.contentHorizontalInset),
             content.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor)
         ])
         scrollView.documentView = document

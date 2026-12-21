@@ -99,7 +99,7 @@ final class SettingsWindowController: NSWindowController {
             pageTitle.trailingAnchor.constraint(lessThanOrEqualTo: detailContainer.trailingAnchor, constant: -34),
             // 首个内容项位于渐变层之后，静止状态不应被页头遮住。
             pageContentContainer.topAnchor.constraint(equalTo: pageTitle.bottomAnchor),
-            pageContentContainer.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor, constant: 34),
+            pageContentContainer.leadingAnchor.constraint(equalTo: detailContainer.leadingAnchor),
             pageContentContainer.trailingAnchor.constraint(equalTo: detailContainer.trailingAnchor),
             pageContentContainer.bottomAnchor.constraint(equalTo: detailContainer.bottomAnchor),
             headerBackground.topAnchor.constraint(equalTo: detailContainer.topAnchor),
@@ -294,7 +294,7 @@ enum SettingsTheme {
 enum SettingsLayout {
     static let headerFadeHeight: CGFloat = 40
     static let contentBottomInset: CGFloat = 34
-    static let contentTrailingInset: CGFloat = 34
+    static let contentHorizontalInset: CGFloat = 34
 }
 
 /// 固定在页头下方的渐变遮罩。内容列表滚动进入此区域时仍可辨认但会逐步淡出。
