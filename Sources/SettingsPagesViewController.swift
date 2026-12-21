@@ -6,6 +6,7 @@ import UserNotifications
 /// 设置页通用卡片布局。各页面只描述内容和动作，避免重复实现视觉规范。
 class SettingsPageViewController: NSViewController {
     private let content = NSStackView()
+    private var currentGroup: NSStackView?
 
     override func loadView() {
         let scrollView = NSScrollView()
@@ -18,7 +19,7 @@ class SettingsPageViewController: NSViewController {
         let document = FlippedView()
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = 10
+        content.spacing = 0
         content.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(content)
         NSLayoutConstraint.activate([
@@ -46,17 +47,35 @@ class SettingsPageViewController: NSViewController {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = SettingsTheme.secondaryText
+        if !content.arrangedSubviews.isEmpty {
+            content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
+        }
         content.addArrangedSubview(label)
+        content.setCustomSpacing(10, after: label)
+
+        let group = NSStackView()
+        group.orientation = .vertical
+        group.alignment = .leading
+        group.spacing = 0
+        group.wantsLayer = true
+        group.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
+        group.layer?.cornerRadius = 16
+        group.layer?.masksToBounds = true
+        group.translatesAutoresizingMaskIntoConstraints = false
+        content.addArrangedSubview(group)
+        group.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        currentGroup = group
     }
 
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil) -> NSView {
+        if currentGroup == nil { addSection("") }
+        guard let group = currentGroup else { return NSView() }
+        if !group.arrangedSubviews.isEmpty { addSeparator(to: group) }
+
         let card = NSView()
-        card.wantsLayer = true
-        card.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
-        card.layer?.cornerRadius = 16
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.heightAnchor.constraint(equalToConstant: 84).isActive = true
+        card.heightAnchor.constraint(equalToConstant: 74).isActive = true
 
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -91,9 +110,28 @@ class SettingsPageViewController: NSViewController {
             constraints.append(copy.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22))
         }
         NSLayoutConstraint.activate(constraints)
-        content.addArrangedSubview(card)
-        card.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+        group.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
         return card
+    }
+
+    private func addSeparator(to group: NSStackView) {
+        let container = NSView()
+        let line = NSView()
+        line.wantsLayer = true
+        line.layer?.backgroundColor = SettingsTheme.divider.cgColor
+        line.translatesAutoresizingMaskIntoConstraints = false
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(line)
+        group.addArrangedSubview(container)
+        NSLayoutConstraint.activate([
+            container.widthAnchor.constraint(equalTo: group.widthAnchor),
+            container.heightAnchor.constraint(equalToConstant: 1),
+            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 22),
+            line.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -22),
+            line.topAnchor.constraint(equalTo: container.topAnchor),
+            line.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
     }
 
     func button(_ title: String, action: Selector) -> NSButton {
@@ -112,6 +150,7 @@ class SettingsPageViewController: NSViewController {
 
     func rebuild() {
         content.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        currentGroup = nil
         buildContent()
         view.needsLayout = true
     }
