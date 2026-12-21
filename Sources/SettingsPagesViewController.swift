@@ -5,7 +5,7 @@ import UserNotifications
 
 /// 设置页通用卡片布局。各页面只描述内容和动作，避免重复实现视觉规范。
 class SettingsPageViewController: NSViewController {
-    private let content = NSStackView()
+    let content = NSStackView()
     private var currentGroup: NSStackView?
     private var didSetInitialScrollPosition = false
 
@@ -79,7 +79,8 @@ class SettingsPageViewController: NSViewController {
 
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
-                 subtitleLines: Int = 1, onClick: (() -> Void)? = nil) -> NSView {
+                 subtitleLines: Int = 1, controlSpacing: CGFloat = 24,
+                 onClick: (() -> Void)? = nil) -> NSView {
         if currentGroup == nil { addSection("") }
         guard let group = currentGroup else { return NSView() }
         if !group.arrangedSubviews.isEmpty { addSeparator(to: group) }
@@ -120,7 +121,7 @@ class SettingsPageViewController: NSViewController {
             control.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(control)
             constraints += [
-                copy.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -24),
+                copy.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -controlSpacing),
                 control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -22),
                 control.centerYAnchor.constraint(equalTo: card.centerYAnchor)
             ]
@@ -249,7 +250,8 @@ final class PluginsSettingsViewController: SettingsPageViewController {
             addCard(title: metadata.title ?? plugin.id,
                     subtitle: "\(status) · \(plugin.id)\(description)",
                     control: pluginControls(plugin),
-                    subtitleLines: 2) { [weak self] in self?.onSelectPlugin(plugin) }
+                    subtitleLines: 2,
+                    controlSpacing: 25) { [weak self] in self?.onSelectPlugin(plugin) }
         }
     }
 
@@ -285,64 +287,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
     }
 }
 
-final class PluginDetailSettingsViewController: SettingsPageViewController {
-    private let plugin: PluginService.InstalledPlugin
-    private let actions: SettingsActions
 
-    init(plugin: PluginService.InstalledPlugin, actions: SettingsActions) {
-        self.plugin = plugin
-        self.actions = actions
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func buildContent() {
-        let metadata = plugin.metadata
-        addSection("插件信息")
-        addCard(title: "版本", subtitle: metadata.version.map { "v\($0)" } ?? "未标注")
-        addCard(title: "ID", subtitle: plugin.id)
-        addCard(title: "契约状态", subtitle: metadata.schemaRejection(pluginID: plugin.id) ?? "兼容 schema: 2", subtitleLines: 2)
-        if let author = metadata.author { addCard(title: "作者", subtitle: author) }
-        if !metadata.tags.isEmpty { addCard(title: "标签", subtitle: metadata.tags.joined(separator: ", ")) }
-        if let description = metadata.pluginDescription { addCard(title: "简介", subtitle: description, subtitleLines: 2) }
-
-        addSection("操作")
-        let toggle = NSSwitch()
-        toggle.state = metadata.enabled ? .on : .off
-        toggle.target = self
-        toggle.action = #selector(toggleEnabled(_:))
-        addCard(title: "启用插件", subtitle: "停用后不会出现在 Finder 右键菜单或工具栏执行中。", control: toggle)
-        addCard(title: "插件文件", subtitle: plugin.entryURL.deletingLastPathComponent().path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                control: buttons([("在 Finder 中显示", #selector(reveal)), ("导出 ZIP", #selector(exportZip))]))
-        if plugin.metadata.entries.contains(.toolbar) {
-            let hasButton = ToolbarButtonManager.shared.button(for: plugin.id) != nil
-            let items: [(String, Selector)] = hasButton
-                ? [("重新生成", #selector(generateToolbar)), ("移除", #selector(removeToolbar))]
-                : [("生成", #selector(generateToolbar))]
-            addCard(title: "Finder 工具栏", subtitle: hasButton ? "已生成按钮。按住 ⌘ 可拖入或拖出 Finder 工具栏。" : "尚未生成按钮。",
-                    control: buttons(items), subtitleLines: 2)
-        }
-        addCard(title: "卸载插件", subtitle: "插件文件夹会移到废纸篓，并同步移除失效的工具栏按钮。",
-                control: button("卸载…", action: #selector(uninstall)), subtitleLines: 2)
-    }
-
-    @objc private func toggleEnabled(_ sender: NSSwitch) {
-        let succeeded = PluginMetadataStore.setEnabled(sender.state == .on, forEntry: plugin.entryURL)
-        if succeeded {
-            NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
-        } else {
-            sender.state = sender.state == .on ? .off : .on
-            NSSound.beep()
-        }
-    }
-
-    @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([plugin.entryURL.deletingLastPathComponent()]) }
-    @objc private func exportZip() { actions.exportPlugin(plugin.entryURL.deletingLastPathComponent()) }
-    @objc private func generateToolbar() { actions.generateToolbarButton(plugin) }
-    @objc private func removeToolbar() { actions.removeToolbarButton(plugin) }
-    @objc private func uninstall() { actions.uninstallPlugin(plugin.entryURL.deletingLastPathComponent()) }
-}
 
 final class PermissionsSettingsViewController: SettingsPageViewController {
     private var notificationStatus = "检查中…"
