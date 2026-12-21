@@ -1,14 +1,17 @@
 import AppKit
 
 /// 插件详情子页：概览、操作、元信息与文件编辑独立排版，不复用普通设置行。
-final class PluginDetailSettingsViewController: SettingsPageViewController {
+final class PluginDetailSettingsViewController: SettingsPageViewController, NSTextViewDelegate {
     private let plugin: PluginService.InstalledPlugin
     private let actions: SettingsActions
     private let files: [PluginDocument]
     private var selectedDocument: PluginDocument
     private var savedText = ""
+    private var savedModificationDate: Date?
     private var editor: NSTextView?
     private var editorStatus: SettingsLabel?
+    private var saveButton: NSButton?
+    private var revertButton: NSButton?
 
     init(plugin: PluginService.InstalledPlugin, actions: SettingsActions) {
         self.plugin = plugin
@@ -34,6 +37,10 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
             content.addArrangedSubview(toolbarPanel())
         }
         content.addArrangedSubview(documentPanel())
+    }
+
+    override func canLeavePage() -> Bool {
+        discardOrSaveIfNeeded()
     }
 
     private func overview() -> NSView {
@@ -200,8 +207,14 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
         status.textColor = SettingsTheme.secondaryText
         status.translatesAutoresizingMaskIntoConstraints = false
         editorStatus = status
+        let revert = button("还原", action: #selector(revertDocument))
+        revert.translatesAutoresizingMaskIntoConstraints = false
+        revertButton = revert
         let save = button("保存", action: #selector(saveDocument))
+        save.keyEquivalent = "s"
+        save.keyEquivalentModifierMask = [.command]
         save.translatesAutoresizingMaskIntoConstraints = false
+        saveButton = save
 
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -223,11 +236,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
         text.isVerticallyResizable = true
         text.autoresizingMask = [.width]
         text.textContainer?.widthTracksTextView = true
+        text.delegate = self
         scroll.documentView = text
         editor = text
 
         panel.addSubview(selector)
         panel.addSubview(status)
+        panel.addSubview(revert)
         panel.addSubview(save)
         panel.addSubview(scroll)
         NSLayoutConstraint.activate([
@@ -236,7 +251,9 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
             selector.topAnchor.constraint(equalTo: panel.topAnchor, constant: 16),
             save.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -18),
             save.centerYAnchor.constraint(equalTo: selector.centerYAnchor),
-            status.trailingAnchor.constraint(equalTo: save.leadingAnchor, constant: -12),
+            revert.trailingAnchor.constraint(equalTo: save.leadingAnchor, constant: -8),
+            revert.centerYAnchor.constraint(equalTo: selector.centerYAnchor),
+            status.trailingAnchor.constraint(equalTo: revert.leadingAnchor, constant: -12),
             status.centerYAnchor.constraint(equalTo: selector.centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 12),
             scroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -12),
@@ -260,8 +277,20 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
     private func loadDocument(_ document: PluginDocument) {
         selectedDocument = document
         savedText = (try? String(contentsOf: document.url, encoding: .utf8)) ?? ""
+        savedModificationDate = modificationDate(for: document.url)
         editor?.string = savedText
-        editorStatus?.stringValue = FileManager.default.fileExists(atPath: document.url.path) ? document.fileName : "\(document.fileName) · 保存后创建"
+        updateEditorState()
+    }
+
+    private func updateEditorState(message: String? = nil) {
+        let exists = FileManager.default.fileExists(atPath: selectedDocument.url.path)
+        let dirty = editor.map { $0.string != savedText } ?? false
+        saveButton?.isEnabled = dirty || !exists
+        revertButton?.isEnabled = dirty
+        editorStatus?.stringValue = message ?? {
+            if dirty { return "\(selectedDocument.fileName) · 未保存" }
+            return exists ? selectedDocument.fileName : "\(selectedDocument.fileName) · 保存后创建"
+        }()
     }
 
     private func discardOrSaveIfNeeded() -> Bool {
@@ -282,6 +311,23 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
     @discardableResult
     private func save() -> Bool {
         guard let text = editor?.string else { return false }
+        if hasExternalChange() {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "\(selectedDocument.fileName) 已在外部修改"
+            alert.informativeText = "覆盖保存会丢弃外部修改。可以先还原并查看最新内容。"
+            alert.addButton(withTitle: "覆盖保存")
+            alert.addButton(withTitle: "还原为磁盘内容")
+            alert.addButton(withTitle: "取消")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: break
+            case .alertSecondButtonReturn:
+                loadDocument(selectedDocument)
+                return false
+            default:
+                return false
+            }
+        }
         do {
             if selectedDocument.isScript {
                 let attributes = try FileManager.default.attributesOfItem(atPath: selectedDocument.url.path)
@@ -293,7 +339,8 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
                 try text.write(to: selectedDocument.url, atomically: true, encoding: .utf8)
             }
             savedText = text
-            editorStatus?.stringValue = "\(selectedDocument.fileName) · 已保存"
+            savedModificationDate = modificationDate(for: selectedDocument.url)
+            updateEditorState(message: "\(selectedDocument.fileName) · 已保存")
             NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
             return true
         } catch {
@@ -312,6 +359,22 @@ final class PluginDetailSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func saveDocument() { save() }
+
+    @objc private func revertDocument() {
+        loadDocument(selectedDocument)
+    }
+
+    func textDidChange(_ notification: Notification) {
+        updateEditorState()
+    }
+
+    private func modificationDate(for url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+    }
+
+    private func hasExternalChange() -> Bool {
+        modificationDate(for: selectedDocument.url) != savedModificationDate
+    }
 
     @objc private func toggleEnabled(_ sender: NSSwitch) {
         let succeeded = PluginMetadataStore.setEnabled(sender.state == .on, forEntry: plugin.entryURL)

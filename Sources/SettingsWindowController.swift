@@ -1,7 +1,7 @@
 import AppKit
 
 /// 原生设置窗口：应用级侧栏、卡片式内容区与页面历史。
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private var history = SettingsNavigationHistory()
     private let sidebar = SettingsSidebarView()
@@ -28,6 +28,7 @@ final class SettingsWindowController: NSWindowController {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 780, height: 540)
+        window.delegate = self
         configureWindowContent()
         show(route: .page(.general), recordHistory: false)
     }
@@ -115,6 +116,10 @@ final class SettingsWindowController: NSWindowController {
     }
 
     private func show(route: SettingsRoute, recordHistory: Bool) {
+        guard canLeaveCurrentPage() else {
+            sidebar.select(page: history.current.rootPage)
+            return
+        }
         if recordHistory { history.navigate(to: route) }
         sidebar.select(page: route.rootPage)
         let controller: NSViewController
@@ -181,13 +186,30 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func goBack() {
+        guard canLeaveCurrentPage() else { return }
         guard let route = history.goBack() else { return }
-        show(route: route, recordHistory: false)
+        showWithoutLeaveCheck(route: route)
     }
 
     @objc private func goForward() {
+        guard canLeaveCurrentPage() else { return }
         guard let route = history.goForward() else { return }
+        showWithoutLeaveCheck(route: route)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        canLeaveCurrentPage()
+    }
+
+    private func canLeaveCurrentPage() -> Bool {
+        (detailViewController as? SettingsPageViewController)?.canLeavePage() ?? true
+    }
+
+    private func showWithoutLeaveCheck(route: SettingsRoute) {
+        let currentController = detailViewController
+        detailViewController = nil
         show(route: route, recordHistory: false)
+        if detailViewController == nil { detailViewController = currentController }
     }
 }
 

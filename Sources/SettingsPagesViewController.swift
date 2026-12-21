@@ -53,6 +53,9 @@ class SettingsPageViewController: NSViewController {
 
     func buildContent() {}
 
+    /// 页面在导航或关闭窗口前可拦截，返回 false 表示保持当前页面。
+    func canLeavePage() -> Bool { true }
+
     func addSection(_ title: String) {
         let label = SettingsLabel(title)
         label.font = .systemFont(ofSize: 14, weight: .semibold)
