@@ -94,6 +94,22 @@ final class AppSettings {
         return set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// 右键菜单中插件一级菜单的排列顺序，仅记录插件 id。
+    /// 未写入配置的插件由插件列表按 id 升序追加到末尾。
+    var contextMenuPluginOrder: [String] {
+        let raw = snapshot()["contextMenuPluginOrder"] as? [String] ?? []
+        var seen = Set<String>()
+        return raw.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// 保存右键菜单插件顺序；调用方应只传入当前已安装的插件 id。
+    @discardableResult
+    func setContextMenuPluginOrder(_ order: [String]) -> Bool {
+        var seen = Set<String>()
+        let normalized = order.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return set("contextMenuPluginOrder", normalized)
+    }
+
     var toolbarDirectory: URL {
         let values = snapshot()
         return Self.toolbarDirectory(in: values, pluginsDirectory: Self.pluginsDirectory(in: values))
@@ -191,6 +207,7 @@ final class AppSettings {
             "terminalApp": "terminal",
             "pluginsDirectory": AppSettings.defaultPluginsDirectoryValue,
             "toolbarAppsDirectory": NSNull(),
+            "contextMenuPluginOrder": NSNull(),
             "logRetentionDays": AppSettings.defaultLogRetentionDays,
             "logSegmentBytes": AppSettings.defaultLogSegmentBytes,
             "automaticUpdateChecks": true,

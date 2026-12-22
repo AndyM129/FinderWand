@@ -198,7 +198,8 @@ final class PluginService {
         let metadata: PluginMetadata
     }
 
-    /// 枚举已安装插件：列插件目录下含 main.sh 的子文件夹，按文件夹名排序，读元信息（含禁用者）
+    /// 枚举已安装插件：列插件目录下含 main.sh 的子文件夹，按 settings.json 中的顺序排序，读元信息（含禁用者）。
+    /// 配置中未出现的插件按插件 id 升序追加到末尾，保持旧配置行为稳定。
     func installedPlugins() -> [InstalledPlugin] {
         let directory = AppInfo.pluginDirectory
 
@@ -207,7 +208,7 @@ final class PluginService {
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
-        return folders.compactMap { folder in
+        let plugins = folders.compactMap { folder -> InstalledPlugin? in
             let entry = folder.appendingPathComponent("main.sh")
             guard FileManager.default.fileExists(atPath: entry.path) else { return nil }
 
@@ -215,6 +216,15 @@ final class PluginService {
                                    entryURL: entry,
                                    metadata: PluginMetadataStore.metadata(forEntry: entry))
         }
+
+        return Self.orderedPlugins(plugins, preferredIDs: AppSettings.shared.contextMenuPluginOrder)
+    }
+
+    /// 按配置顺序排列插件；配置外插件保持 id 升序并追加到末尾。
+    static func orderedPlugins(_ plugins: [InstalledPlugin], preferredIDs: [String]) -> [InstalledPlugin] {
+        let byID = Dictionary(uniqueKeysWithValues: plugins.map { ($0.id, $0) })
+        let orderedIDs = PluginReorderSession.orderedPluginIDs(Array(byID.keys), preferredIDs: preferredIDs)
+        return orderedIDs.compactMap { byID[$0] }
     }
 
     // MARK: - 构建菜单
@@ -222,7 +232,7 @@ final class PluginService {
     /// 遍历插件目录构建菜单（目录化插件）
     /// 说明：一个插件 = 一个文件夹，文件夹名即插件 id，入口固定 `main.sh`。
     /// 只加载「含 main.sh 的插件文件夹」，顶层散放的 `.sh` 忽略；`enabled=false` 的插件跳过。
-    /// 各插件相互独立，改为并行执行以降低 `menu(for:)` 的同步等待时延，结果按文件夹名顺序回填保序。
+    /// 各插件相互独立，改为并行执行以降低 `menu(for:)` 的同步等待时延，结果按配置顺序回填保序。
     /// 到 deadline 仍未返回的插件按超时处理，保证扩展在等待上限内拿到其余插件的菜单。
     private func buildNodes(context: FWContext, deadline: Date) -> [MenuNode] {
         // 仅加载启用、且声明用于右键菜单的插件

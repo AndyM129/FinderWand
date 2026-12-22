@@ -122,6 +122,8 @@ enum SettingsLayout {
     static let listRowVerticalInset = SettingsGrid.span(3)
     static let listRowIconSize = SettingsGrid.span(8)
     static let listRowIconGap = SettingsGrid.span(3)
+    static let pluginReorderHandleSize = SettingsGrid.span(6)
+    static let pluginReorderHandleGap = SettingsGrid.span(2)
     static let listControlGap = SettingsGrid.span(4)
     static let rowMetadataGap = SettingsGrid.unit + SettingsGrid.half
     static let rowDescriptionLines = 2

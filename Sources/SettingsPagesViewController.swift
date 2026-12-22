@@ -8,7 +8,7 @@ import UserNotifications
 /// 设置页通用卡片布局。各页面只描述内容和动作，避免重复实现视觉规范。
 class SettingsPageViewController: NSViewController {
     let content = NSStackView()
-    private var currentGroup: NSStackView?
+    fileprivate private(set) var currentGroup: NSStackView?
     private var didSetInitialScrollPosition = false
 
     override func loadView() {
@@ -347,16 +347,65 @@ private final class FlippedView: NSView {
 
 private final class SettingsCardView: NSView {
     var onClick: (() -> Void)?
+    private var reorderHandle: PluginReorderHandle?
+
+    /// 在卡片左侧安装拖拽手柄，并让原点击行为避开手柄区域。
+    func wireDragCallbacks(
+        pluginID: String,
+        onDragStarted: @escaping (String, NSPoint) -> Void,
+        onDragChanged: @escaping (NSPoint) -> Void,
+        onDragEnded: @escaping (NSPoint) -> Void
+    ) {
+        let handle = PluginReorderHandle()
+        handle.pluginID = pluginID
+        handle.onDragStarted = onDragStarted
+        handle.onDragChanged = onDragChanged
+        handle.onDragEnded = onDragEnded
+        addSubview(handle)
+        handle.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            handle.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsLayout.listRowInset),
+            handle.centerYAnchor.constraint(equalTo: centerYAnchor),
+            handle.widthAnchor.constraint(equalToConstant: SettingsLayout.pluginReorderHandleSize),
+            handle.heightAnchor.constraint(equalToConstant: SettingsLayout.pluginReorderHandleSize)
+        ])
+        reorderHandle = handle
+    }
+
+    var isReorderActive: Bool {
+        get { reorderHandle?.isHidden == false }
+        set { reorderHandle?.isHidden = !newValue }
+    }
+
+    func resetReorderAppearance() {
+        layer?.shadowColor = nil
+        layer?.shadowOpacity = 0
+        layer?.shadowRadius = 0
+        layer?.shadowOffset = .zero
+        layer?.zPosition = 0
+        layer?.masksToBounds = true
+        layer?.cornerRadius = 0
+        layer?.backgroundColor = nil
+        layer?.borderWidth = 0
+        layer?.borderColor = nil
+        isReorderActive = false
+    }
 
     override func mouseUp(with event: NSEvent) {
         guard onClick != nil else { return super.mouseUp(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return }
+        if let handle = reorderHandle, !handle.isHidden, handle.frame.contains(point) {
+            return
+        }
         onClick?()
     }
 
     override func resetCursorRects() {
         if onClick != nil { addCursorRect(bounds, cursor: .pointingHand) }
+        if let handle = reorderHandle, !handle.isHidden {
+            addCursorRect(handle.frame, cursor: .openHand)
+        }
     }
 }
 
@@ -405,6 +454,14 @@ private final class DottedAuthorButton: NSButton {
 final class PluginsSettingsViewController: SettingsPageViewController {
     private let actions: SettingsActions
     private let onSelectPlugin: (PluginService.InstalledPlugin) -> Void
+    private var reorderIndicator: NSView?
+    private var reorderIndicatorCenterY: NSLayoutConstraint?
+    private var pluginCards: [String: SettingsCardView] = [:]
+    private var pluginOrder: [String] = []
+    private var pluginRowHeight: CGFloat = SettingsLayout.listRowHeight
+    private var dragOffsetInCard: NSPoint = .zero
+    private var draggedPluginID: String?
+    private var reorderTargetIndex: Int?
 
     init(actions: SettingsActions, onSelectPlugin: @escaping (PluginService.InstalledPlugin) -> Void) {
         self.actions = actions
@@ -418,8 +475,27 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        resetPluginReorderState()
+        layoutPluginCards(order: pluginOrder)
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        updateReorderIndicatorPosition()
+    }
+
     override func buildContent() {
+        resetPluginReorderState()
+        reorderIndicator?.removeFromSuperview()
+        reorderIndicator = nil
+        reorderIndicatorCenterY = nil
+        pluginCards.removeAll()
+        reorderTargetIndex = nil
+
         let plugins = PluginService.shared.installedPlugins()
+        pluginOrder = plugins.map(\.id)
         let controls = NSStackView(views: [
             symbolButton("plus", label: "新增插件", action: #selector(showAddPluginMenu(_:))),
             symbolButton("arrow.clockwise", label: "刷新列表", action: #selector(refresh)),
@@ -430,24 +506,218 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         addSection("已安装插件（\(plugins.count)）", accessory: controls)
         if plugins.isEmpty {
             addCard(title: "暂无插件", subtitle: "点击上方的「＋」新建或安装插件。")
+        } else {
+            for plugin in plugins { addPluginCard(for: plugin) }
+            installReorderIndicator()
         }
-        for plugin in plugins {
-            let metadata = plugin.metadata
-            let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
-            let compatibility = metadata.schemaRejection(pluginID: plugin.id) == nil ? nil : "需升级到 v2 契约"
-            let details = NSStackView(views: [metadataView(version, symbol: "tag"),
-                                              metadataView(plugin.id, symbol: "number")] +
-                [authorView(metadata)].compactMap { $0 })
-            details.orientation = .horizontal
-            details.alignment = .firstBaseline
-            details.spacing = SettingsLayout.pluginMetadataGap
-            addCard(title: metadata.title ?? plugin.id,
-                    subtitle: metadata.pluginDescription ?? "未填写插件描述",
-                    control: pluginSwitch(plugin),
-                    titleDetail: compatibility,
-                    titleAccessory: details,
-                    icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
+    }
+
+    private func addPluginCard(for plugin: PluginService.InstalledPlugin) {
+        let metadata = plugin.metadata
+        let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
+        let compatibility = metadata.schemaRejection(pluginID: plugin.id) == nil ? nil : "需升级到 v2 契约"
+        let details = NSStackView(views: [metadataView(version, symbol: "tag"),
+                                          metadataView(plugin.id, symbol: "number")] +
+            [authorView(metadata)].compactMap { $0 })
+        details.orientation = .horizontal
+        details.alignment = .firstBaseline
+        details.spacing = SettingsLayout.pluginMetadataGap
+
+        let card = addCard(title: metadata.title ?? plugin.id,
+                           subtitle: metadata.pluginDescription ?? "未填写插件描述",
+                           control: pluginSwitch(plugin),
+                           titleDetail: compatibility,
+                           titleAccessory: details,
+                           icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
+        guard let card = card as? SettingsCardView else { return }
+        pluginCards[plugin.id] = card
+        card.wireDragCallbacks(
+            pluginID: plugin.id,
+            onDragStarted: { [weak self] pluginID, locationInWindow in
+                self?.beginPluginReorder(pluginID: pluginID, locationInWindow: locationInWindow)
+            },
+            onDragChanged: { [weak self] locationInWindow in
+                self?.updatePluginReorder(locationInWindow: locationInWindow)
+            },
+            onDragEnded: { [weak self] locationInWindow in
+                self?.finishPluginReorder(locationInWindow: locationInWindow)
+            }
+        )
+    }
+
+    /// 在插件卡片组上方安装拖拽插入指示线，拖拽过程中移动到目标行之间。
+    private func installReorderIndicator() {
+        guard let group = currentGroup else { return }
+        let indicator = NSView()
+        indicator.wantsLayer = true
+        indicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        indicator.layer?.cornerRadius = SettingsLayout.separatorThickness
+        indicator.isHidden = true
+        indicator.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(indicator)
+        reorderIndicator = indicator
+        let centerY = indicator.centerYAnchor.constraint(equalTo: group.topAnchor, constant: 0)
+        reorderIndicatorCenterY = centerY
+        NSLayoutConstraint.activate([
+            indicator.leadingAnchor.constraint(equalTo: group.leadingAnchor, constant: SettingsLayout.listRowInset),
+            indicator.trailingAnchor.constraint(equalTo: group.trailingAnchor, constant: -SettingsLayout.listRowInset),
+            indicator.heightAnchor.constraint(equalToConstant: SettingsLayout.separatorThickness * 2),
+            centerY
+        ])
+    }
+
+    private func beginPluginReorder(pluginID: String, locationInWindow: NSPoint) {
+        guard let card = pluginCards[pluginID] else { return }
+        pluginCards.values.forEach { $0.isReorderActive = false }
+        // 浮起拖拽中的卡片，并保留插入线作为落点提示。
+        card.wantsLayer = true
+        card.layer?.shadowColor = NSColor.black.cgColor
+        card.layer?.shadowOpacity = 0.28
+        card.layer?.shadowRadius = 8
+        card.layer?.shadowOffset = NSSize(width: 0, height: -2)
+        card.layer?.masksToBounds = false
+        card.layer?.cornerRadius = SettingsLayout.cardRadius
+        card.layer?.backgroundColor = SettingsTheme.cardBackground.blended(withFraction: 0.08, of: .white)?.cgColor
+        card.layer?.borderWidth = SettingsLayout.separatorThickness
+        card.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.65).cgColor
+        draggedPluginID = pluginID
+        reorderTargetIndex = pluginOrder.firstIndex(of: pluginID)
+        let locationInCard = card.convert(locationInWindow, from: nil)
+        dragOffsetInCard = NSPoint(x: locationInCard.x, y: card.bounds.height / 2 - locationInCard.y)
+        updateReorderIndicatorPosition()
+        reorderIndicator?.isHidden = false
+        NSCursor.closedHand.set()
+    }
+
+    private func updatePluginReorder(locationInWindow: NSPoint) {
+        guard draggedPluginID != nil else { return }
+        if let draggedCard = draggedPluginID.flatMap({ pluginCards[$0] }) {
+            let locationInView = view.convert(locationInWindow, from: nil)
+            // 保持手柄的初始抓取偏移，让被拖动的卡片跟随鼠标但不瞬移。
+            let centerY = locationInView.y - dragOffsetInCard.y + pluginRowHeight / 2
+            let clampedCenterY = min(max(centerY, listMinY + pluginRowHeight / 2),
+                                     listMinY + CGFloat(max(pluginOrder.count - 1, 0)) * pluginRowHeight + pluginRowHeight / 2)
+            reorderTargetIndex = PluginReorderSession.insertionTarget(
+                locationIn: clampedCenterY,
+                firstMinY: listMinY,
+                lastMaxY: listMinY + CGFloat(pluginOrder.count) * pluginRowHeight,
+                rowHeight: pluginRowHeight,
+                count: pluginOrder.count
+            )
+            draggedCard.frame.origin = NSPoint(x: draggedCard.frame.minX,
+                                                y: clampedCenterY - pluginRowHeight / 2)
+            draggedCard.layer?.zPosition = 1 // 浮起卡片，盖住其他行。
+            updateReorderIndicatorPosition()
+            return
         }
+        updateReorderIndicatorPosition()
+    }
+
+    private func finishPluginReorder(locationInWindow: NSPoint) {
+        defer {
+            resetPluginReorderState()
+        }
+
+        guard let draggedPluginID,
+              let sourceIndex = pluginOrder.firstIndex(of: draggedPluginID) else { return }
+        let target = reorderTargetIndex ?? pluginOrder.count
+
+        let order = PluginReorderSession.reordered(pluginIDs: pluginOrder, sourceIndex: sourceIndex, targetIndex: target)
+
+        if order == pluginOrder {
+            layoutPluginCards(order: pluginOrder)
+            return
+        }
+        if AppSettings.shared.setContextMenuPluginOrder(order) {
+            pluginOrder = order
+            layoutPluginCards(order: order)
+            applyPluginOrder(order)
+            // 配置写回成功后广播变更，让设置页其他订阅者同步刷新。
+            NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
+        } else {
+            layoutPluginCards(order: pluginOrder)
+            showPluginError("无法保存插件排序", detail: AppSettings.fileURL.path)
+        }
+    }
+
+    /// 配置顺序变化后，把现有卡片按新顺序放回原位置并播放交替换位动画。
+    private func applyPluginOrder(_ order: [String]) {
+        guard order == pluginOrder else { return }
+        let cards = order.compactMap { pluginCards[$0] }
+        cards.forEach { card in
+            card.translatesAutoresizingMaskIntoConstraints = true
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            self.layoutPluginCards(order: order)
+        }, completionHandler: { [weak self] in
+            guard let self, self.pluginOrder == order else { return }
+            for card in cards {
+                card.translatesAutoresizingMaskIntoConstraints = false
+            }
+            self.resetPluginReorderState()
+            self.rebuild()
+        })
+    }
+
+    /// 动画期间临时固定卡片位置，避免栈视图在动画块内重新布局时跳回原位。
+    private func layoutPluginCards(order: [String]) {
+        let orderedCards = order.compactMap { pluginCards[$0] }
+        guard let first = orderedCards.first else { return }
+        // 由卡片 frame 直接换位，避免约束布局在动画期间把位置重置回旧顺序。
+        let topY = first.frame.minY
+        for (index, card) in orderedCards.enumerated() {
+            card.frame = NSRect(x: first.frame.minX, y: topY + CGFloat(index) * pluginRowHeight,
+                                width: card.bounds.width, height: pluginRowHeight)
+        }
+    }
+
+    private func resetPluginReorderState() {
+        pluginCards.values.forEach { $0.resetReorderAppearance() }
+        dragOffsetInCard = .zero
+        draggedPluginID = nil
+        reorderTargetIndex = nil
+        reorderIndicator?.isHidden = true
+        NSCursor.arrow.set()
+    }
+
+    /// 将窗口中的鼠标位置换算为插件顺序中的插入位置；0 表示第一行之前，rows.count 表示最后一行之后。
+    private func reorderTarget(for ids: [String], locationInWindow: NSPoint) -> Int? {
+        let rowHeight = max(pluginRowHeight, 1)
+        let firstMinY = listMinY
+        let lastMaxY = firstMinY + CGFloat(ids.count) * rowHeight
+        let locationInView = view.convert(locationInWindow, from: nil)
+        return PluginReorderSession.insertionTarget(locationIn: locationInView.y,
+                                                    firstMinY: firstMinY,
+                                                    lastMaxY: lastMaxY,
+                                                    rowHeight: rowHeight,
+                                                    count: ids.count)
+    }
+
+    private var listMinY: CGFloat {
+        guard let firstCard = pluginCards[pluginOrder.first ?? ""] else { return 0 }
+        return firstCard.convert(firstCard.bounds, to: view).minY
+    }
+
+    private func updateReorderIndicatorPosition() {
+        guard let indicator = reorderIndicator,
+              let group = currentGroup,
+              let target = reorderTargetIndex else {
+            reorderIndicator?.isHidden = true
+            return
+        }
+        guard pluginCards[pluginOrder.first ?? ""] != nil else {
+            indicator.isHidden = true
+            return
+        }
+
+        let rowHeight = max(pluginRowHeight, 1)
+        let firstMinY = listMinY
+        let insertionY = firstMinY + CGFloat(target) * rowHeight
+        let groupMinY = group.convert(group.bounds, to: view).minY
+        reorderIndicatorCenterY?.constant = insertionY - groupMinY
+        indicator.isHidden = false
     }
 
     private func pluginIcon(_ plugin: PluginService.InstalledPlugin) -> NSImageView {
