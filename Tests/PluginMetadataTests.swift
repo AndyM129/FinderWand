@@ -173,4 +173,26 @@ final class PluginMetadataTests: XCTestCase {
 
         XCTAssertFalse(PluginMetadataStore.setEnabled(false, forEntry: entry))
     }
+
+    func testRawEntriesKeepOrderAndUnknownKeys() throws {
+        let entry = try writeEntry("#!/bin/bash\n# ---\n# title: T\n# customKey: hello: world\n# tags: [a, b]\n# ---\n# notMeta: x\necho hi\n")
+
+        let entries = PluginMetadataStore.rawEntries(forEntry: entry)
+
+        XCTAssertEqual(entries.map(\.key), ["title", "customKey", "tags"])
+        XCTAssertEqual(entries[1].value, "hello: world")
+        XCTAssertEqual(PluginMetadataStore.arrayItems(entries[2].value), ["a", "b"])
+        XCTAssertNil(PluginMetadataStore.arrayItems("plain"))
+    }
+
+    func testParsesDeclaredPermissions() throws {
+        let entry = try writeEntry("#!/bin/bash\n# ---\n# schema: 2\n# permissions: [accessibility, automation:finder, custom]\n# ---\n")
+
+        let metadata = PluginMetadataStore.parse(entryURL: entry)
+
+        XCTAssertEqual(metadata.permissions, ["accessibility", "automation:finder", "custom"])
+        XCTAssertEqual(PluginPermission.displayName("accessibility"), "辅助功能")
+        XCTAssertEqual(PluginPermission.displayName("automation:finder"), "自动化（访达）")
+        XCTAssertEqual(PluginPermission.displayName("custom"), "custom")
+    }
 }

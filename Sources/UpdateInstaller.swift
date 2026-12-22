@@ -30,34 +30,76 @@ final class UpdateInstaller {
 
     // MARK: - 对外接口
 
-    /// 开始一键更新（主线程调用）。成功时 App 会退出并由新版本重新打开；失败时在主线程回调原因。
-    func install(_ update: UpdateInfo, failure: @escaping (String) -> Void) {
-        guard !isInstalling else { return }
+    /// 已下载并校验完成、等待替换的新版本
+    struct PreparedUpdate {
+        let target: URL
+        let staged: URL
+    }
 
+    /// 当前下载任务与取消标记
+    private var activeTask: URLSessionDownloadTask?
+    private var isCancelled = false
+
+    /// 不能替换当前 App 时返回原因（开发构建、被系统隔离运行、目录不可写）
+    func preflightProblem() -> String? {
+        Self.targetProblem(Bundle.main.bundleURL.standardizedFileURL)
+    }
+
+    /// 阶段一：下载、校验、挂载、核对并复制到临时位置。进度 0...1 在主线程回调，可用 `cancel()` 中止。
+    func prepare(_ update: UpdateInfo,
+                 progress: @escaping (Double) -> Void,
+                 completion: @escaping (Result<PreparedUpdate, Error>) -> Void) {
+        guard !isInstalling else { return }
         guard let dmgURL = update.downloadURL else {
-            failure("该版本没有提供安装包。")
+            completion(.failure(InstallError.message("该版本没有提供安装包。")))
             return
         }
-
         let target = Bundle.main.bundleURL.standardizedFileURL
         if let problem = Self.targetProblem(target) {
-            failure(problem)
+            completion(.failure(InstallError.message(problem)))
             return
         }
 
         isInstalling = true
-
+        isCancelled = false
         queue.async {
             do {
-                let staged = try self.prepare(update, dmgURL: dmgURL, target: target)
+                let staged = try self.prepare(update, dmgURL: dmgURL, target: target, progress: progress)
                 DispatchQueue.main.async {
-                    self.relaunch(replacing: target, with: staged)
+                    self.isInstalling = false
+                    completion(.success(PreparedUpdate(target: target, staged: staged)))
                 }
             } catch {
                 DispatchQueue.main.async {
                     self.isInstalling = false
-                    failure(error.localizedDescription)
+                    completion(.failure(error))
                 }
+            }
+        }
+    }
+
+    /// 取消正在进行的下载
+    func cancel() {
+        isCancelled = true
+        activeTask?.cancel()
+    }
+
+    /// 放弃已准备好的新版本，清理临时文件
+    func discard(_ prepared: PreparedUpdate) {
+        try? FileManager.default.removeItem(at: prepared.staged)
+    }
+
+    /// 阶段二：退出当前 App，由辅助脚本换位并重新打开新版本
+    func installAndRelaunch(_ prepared: PreparedUpdate) {
+        relaunch(replacing: prepared.target, with: prepared.staged)
+    }
+
+    /// 一步完成下载与替换（自动下载并安装时使用）。失败时在主线程回调原因。
+    func install(_ update: UpdateInfo, failure: @escaping (String) -> Void) {
+        prepare(update, progress: { _ in }) { result in
+            switch result {
+            case .success(let prepared): self.installAndRelaunch(prepared)
+            case .failure(let error): failure(error.localizedDescription)
             }
         }
     }
@@ -98,23 +140,34 @@ final class UpdateInstaller {
 
     // MARK: - 下载与校验（后台队列）
 
-    private enum InstallError: LocalizedError {
+    enum InstallError: LocalizedError {
         case message(String)
+        case cancelled
         var errorDescription: String? {
-            if case let .message(text) = self { return text }
-            return nil
+            switch self {
+            case .message(let text): return text
+            case .cancelled: return "已取消更新。"
+            }
         }
     }
 
+    private func throwIfCancelled() throws {
+        if isCancelled { throw InstallError.cancelled }
+    }
+
     /// 下载、校验、挂载 dmg，把新 App 复制到目标所在目录的临时位置，返回该位置
-    private func prepare(_ update: UpdateInfo, dmgURL: URL, target: URL) throws -> URL {
+    private func prepare(_ update: UpdateInfo, dmgURL: URL, target: URL,
+                         progress: @escaping (Double) -> Void) throws -> URL {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("FinderWand-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
         let dmg = work.appendingPathComponent(dmgURL.lastPathComponent)
-        try download(dmgURL, to: dmg)
+        try download(dmgURL, to: dmg) { fraction in
+            DispatchQueue.main.async { progress(fraction * 0.9) }
+        }
+        try throwIfCancelled()
 
         // Release 附带 .sha256 时必须一致；没有时跳过（旧版本发布可能没有）
         if let checksumURL = update.checksumURL {
@@ -137,6 +190,7 @@ final class UpdateInstaller {
             _ = try? Self.runTool("/usr/bin/hdiutil", ["detach", mount.path, "-force"], failure: "")
         }
 
+        try throwIfCancelled()
         let newApp = try Self.findApp(in: mount, version: update.version)
 
         // 复制到目标同一目录下（同一卷，后面换位用 rename，不会半途失败留下残缺 App）
@@ -145,23 +199,29 @@ final class UpdateInstaller {
         try? FileManager.default.removeItem(at: staged)
         try Self.runTool("/usr/bin/ditto", [newApp.path, staged.path], failure: "复制新版本失败")
         _ = try? Self.runTool("/usr/bin/xattr", ["-dr", "com.apple.quarantine", staged.path], failure: "")
-
+        if isCancelled {
+            try? FileManager.default.removeItem(at: staged)
+            throw InstallError.cancelled
+        }
+        DispatchQueue.main.async { progress(1) }
         return staged
     }
 
-    /// 同步下载到指定位置
-    private func download(_ url: URL, to destination: URL) throws {
+    /// 同步下载到指定位置；`onProgress` 在后台回调 0...1，可被 `cancel()` 中止
+    private func download(_ url: URL, to destination: URL, onProgress: ((Double) -> Void)? = nil) throws {
         var request = URLRequest(url: url)
         request.setValue("FinderWand", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 60
 
         let done = DispatchSemaphore(value: 0)
         var failure: String?
-        URLSession.shared.downloadTask(with: request) { location, response, error in
+        let task = URLSession.shared.downloadTask(with: request) { location, response, error in
             defer { done.signal() }
 
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if let error {
+            if let urlError = error as? URLError, urlError.code == .cancelled {
+                failure = nil
+            } else if let error {
                 failure = "下载失败：\(error.localizedDescription)"
             } else if !(200 ... 299).contains(status) {
                 failure = "下载失败：HTTP \(status)"
@@ -173,9 +233,17 @@ final class UpdateInstaller {
                     failure = "保存安装包失败：\(error.localizedDescription)"
                 }
             }
-        }.resume()
+        }
+        let observation = onProgress.map { report in
+            task.progress.observe(\.fractionCompleted) { progress, _ in report(progress.fractionCompleted) }
+        }
+        activeTask = task
+        task.resume()
         done.wait()
+        observation?.invalidate()
+        activeTask = nil
 
+        try throwIfCancelled()
         if let failure { throw InstallError.message(failure) }
     }
 
@@ -240,6 +308,9 @@ final class UpdateInstaller {
         exec >>"$LOG" 2>&1
         echo "[$(date '+%F %T')] 开始替换 $TARGET"
         for i in {1..100}; do kill -0 "$PID" 2>/dev/null || break; sleep 0.1; done
+        if kill -0 "$PID" 2>/dev/null; then
+          echo "旧进程仍在运行，取消替换"; rm -rf "$STAGED"; exit 1
+        fi
         BACKUP="${TARGET%.app}.old-$$.app"
         if ! mv "$TARGET" "$BACKUP"; then
           echo "移走旧版本失败，放弃更新"; rm -rf "$STAGED"; open "$TARGET"; exit 1

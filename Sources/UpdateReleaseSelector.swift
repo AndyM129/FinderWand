@@ -7,7 +7,8 @@ enum UpdateReleaseSelector {
         from object: Any,
         currentVersion: String,
         currentChannel: String,
-        currentTag: String?
+        currentTag: String?,
+        includesPreviews: Bool = false
     ) -> [String: Any]? {
         let releases: [[String: Any]]
         if let release = object as? [String: Any] {
@@ -19,6 +20,7 @@ enum UpdateReleaseSelector {
         }
 
         for release in releases where release["draft"] as? Bool != true {
+            if release["prerelease"] as? Bool == true, currentChannel != "beta", !includesPreviews { continue }
             guard let tag = release["tag_name"] as? String else { continue }
             let version = normalizeVersion(tag)
 

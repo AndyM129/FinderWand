@@ -23,7 +23,7 @@ enum AppInfo {
 
     /// 插件目录：由 `settings.json` 的 `pluginsDirectory` 决定，缺省为 `~/.config/FinderWandPlugins`
     static var pluginDirectory: URL {
-        AppSettings.shared.pluginsDirectory
+        AppSettings.shared.effectivePluginsDirectory
     }
 
     /// 运行日志：固定在 App 配置目录的 `logs/`，不随插件目录设置漂移
@@ -46,6 +46,22 @@ enum AppInfo {
     static var gitCommit: String {
         infoValue("FWGitCommit") ?? ""
     }
+
+    /// 构建时内嵌的完整 Git SHA。兼容只注入了短 SHA 的旧包。
+    static var gitRevision: String? {
+        if let revision = gitBuildMetadata.first { return String(revision) }
+        return gitCommit.isEmpty || gitCommit == "unknown" ? nil : gitCommit
+    }
+
+    static var hasUncommittedBuildChanges: Bool { gitBuildMetadata.dropFirst().first == "dirty" }
+
+    private static let gitBuildMetadata: [Substring] = {
+        guard let url = Bundle.main.url(forResource: "FWGitRevision", withExtension: "txt"),
+              let value = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return value.split(whereSeparator: { $0.isNewline })
+    }()
+
+    static var buildNumber: String? { infoValue("CFBundleVersion") }
 
     /// 构建时间戳（由打包脚本注入，格式 yyyyMMddHHmmss）
     static var buildTimestamp: String {

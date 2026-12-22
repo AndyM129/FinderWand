@@ -36,6 +36,26 @@ final class UpdateReleaseSelectorTests: XCTestCase {
         XCTAssertNil(selected)
     }
 
+    func testStableBuildIgnoresPreviewWhenDisabled() {
+        let releases = [makeRelease(tag: "v2.1.0-beta-abc-20261221", prerelease: true)]
+        let selected = UpdateReleaseSelector.select(
+            from: releases, currentVersion: "2.0.0", currentChannel: "stable", currentTag: "v2.0.0"
+        )
+        XCTAssertNil(selected)
+    }
+
+    func testStableBuildCanSelectPreviewWhenEnabled() {
+        let releases = [makeRelease(tag: "v2.1.0-beta-abc-20261221", prerelease: true)]
+        let selected = UpdateReleaseSelector.select(
+            from: releases,
+            currentVersion: "2.0.0",
+            currentChannel: "stable",
+            currentTag: "v2.0.0",
+            includesPreviews: true
+        )
+        XCTAssertEqual(selected?["tag_name"] as? String, "v2.1.0-beta-abc-20261221")
+    }
+
     private func makeRelease(tag: String, prerelease: Bool) -> [String: Any] {
         ["tag_name": tag, "prerelease": prerelease, "draft": false]
     }

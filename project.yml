@@ -6,6 +6,12 @@ options:
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
+# Markdown 解析：Apple 开源的 swift-markdown（基于 cmark-gfm，支持 GFM 表格、任务列表、删除线）
+packages:
+  swift-markdown:
+    url: https://github.com/swiftlang/swift-markdown.git
+    exactVersion: 0.7.3
+
 # 构建配置：Debug 对应开发版，Release 对应正式版
 configs:
   Debug: debug
@@ -27,6 +33,18 @@ targets:
     configFiles:
       Debug: Configs/Dev.xcconfig
       Release: Configs/Release.xcconfig
+    postBuildScripts:
+      - name: Embed Git commit
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          revision="$(/usr/bin/git -C "$SRCROOT" rev-parse --verify HEAD 2>/dev/null || true)"
+          resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          /bin/mkdir -p "$resources"
+          printf '%s\n' "$revision" > "$resources/FWGitRevision.txt"
+          if [ -n "$revision" ] && [ -n "$(/usr/bin/git --no-optional-locks -C "$SRCROOT" status --porcelain --untracked-files=normal)" ]; then
+            printf '%s\n' dirty >> "$resources/FWGitRevision.txt"
+          fi
     # 嵌入 Finder Sync 扩展（appex 放入 Contents/PlugIns）
     dependencies:
       - target: FinderWandSync
@@ -37,6 +55,9 @@ targets:
         codeSign: true
         copy:
           destination: resources
+      # 插件详情页渲染 README / CHANGELOG
+      - package: swift-markdown
+        product: Markdown
 
   # Finder 工具栏按钮启动器模板（极小的后台 App，点击后通知宿主并退出）
   FinderWandToolbarLauncher:
@@ -92,7 +113,7 @@ targets:
         SKIP_INSTALL: YES
         # 版本号需与主 App 的 Configs/Base.xcconfig 保持一致，否则 ValidateEmbeddedBinary 会告警；
         # CI 打包时由 xcodebuild 以 tag 版本统一覆盖两个 target
-        MARKETING_VERSION: "2.0.0"
+        MARKETING_VERSION: "2.1.0"
         CURRENT_PROJECT_VERSION: "1"
         # 主 App 与扩展使用同一张个人开发证书，保持 TCC 指定要求稳定。
         CODE_SIGN_STYLE: Manual
@@ -135,6 +156,7 @@ targets:
       - path: Sources/AppSettings.swift
       - path: Sources/SingleInstanceCoordinator.swift
       - path: Sources/MenuImageEncoder.swift
+      - path: Sources/SettingsNavigation.swift
       - path: Shared/FWIPC.swift
       - path: Shared/MenuItemImage.swift
     settings:

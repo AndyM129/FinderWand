@@ -102,7 +102,8 @@ final class FWRunLog {
 
     let directory: URL
     /// 单文件上限可注入，便于单测覆盖切段
-    let segmentBytes: Int
+    private let fixedSegmentBytes: Int?
+    private let fixedRetentionDays: Int?
     /// 段数阈值可注入，便于单测覆盖告警
     let segmentAlertThreshold: Int
     /// `logCap` 通知入口；测试注入闭包，宿主注入系统通知
@@ -125,13 +126,23 @@ final class FWRunLog {
     }()
 
     init(directory: URL = FWRunLog.defaultDirectory,
-         segmentBytes: Int = FWRunLog.segmentBytes,
+         segmentBytes: Int? = nil,
+         retentionDays: Int? = nil,
          segmentAlertThreshold: Int = FWRunLog.segmentAlertThreshold,
          onCap: ((String) -> Void)? = nil) {
         self.directory = directory
-        self.segmentBytes = segmentBytes
+        fixedSegmentBytes = segmentBytes
+        fixedRetentionDays = retentionDays
         self.segmentAlertThreshold = segmentAlertThreshold
         self.onCap = onCap
+    }
+
+    var segmentBytes: Int {
+        fixedSegmentBytes ?? AppSettings.shared.logSegmentBytes
+    }
+
+    var retentionDays: Int {
+        fixedRetentionDays ?? AppSettings.shared.logRetentionDays
     }
 
     // MARK: - 写入
@@ -238,7 +249,7 @@ final class FWRunLog {
     func cleanup(date: Date = Date()) -> Int {
         let start = Calendar.current.startOfDay(for: date)
         let earliest = Calendar.current.date(byAdding: .day,
-                                             value: -(FWRunLog.retentionDays - 1),
+                                             value: -(retentionDays - 1),
                                              to: start) ?? start
         let cutoff = Self.dayKey(earliest)
         let manager = FileManager.default
@@ -285,5 +296,21 @@ final class FWRunLog {
 
     private func fileSize(_ url: URL) -> Int {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int ?? 0
+    }
+
+    func totalSize() -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory,
+                                                                   includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.filter { Self.parseSegmentName($0.lastPathComponent) != nil }.reduce(0) { $0 + fileSize($1) }
+    }
+
+    @discardableResult
+    func removeAllSegments() -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        var removed = 0
+        for file in files where Self.parseSegmentName(file.lastPathComponent) != nil {
+            if (try? FileManager.default.removeItem(at: file)) != nil { removed += 1 }
+        }
+        return removed
     }
 }

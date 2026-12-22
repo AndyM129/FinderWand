@@ -33,32 +33,49 @@ final class UpdateChecker {
     /// 启动后首次自动检查的延迟（秒），避开开机时网络尚未就绪
     private let initialCheckDelay: TimeInterval = 30
 
-    /// 自动检查的间隔（秒）：App 常驻菜单栏，每天检查一次
-    private let checkInterval: TimeInterval = 24 * 60 * 60
-
     /// 已提醒过的最新版本（UserDefaults 键），同一版本只提醒一次
     private let notifiedVersionKey = "FWLastNotifiedUpdateVersion"
 
     private var timer: Timer?
+    private var initialWork: DispatchWorkItem?
+
+    /// 自动检查发现更新时的处理方；由菜单栏控制器注入，统一进入「软件更新」窗口
+    var onAutomaticCheck: (() -> Void)?
 
     /// 开始自动静默检查：发现新版本时发一条系统通知（点击后弹出更新窗口），已是最新或失败时不打扰
     /// 本地开发构建（channel 为 dev）版本号不代表发布版本，不做自动检查。
     func startAutomaticChecks() {
-        guard AppInfo.channel != "dev" else { return }
+        restartAutomaticChecks()
+    }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + initialCheckDelay) { [weak self] in
-            guard let self = self else { return }
+    func restartAutomaticChecks() {
+        initialWork?.cancel()
+        timer?.invalidate()
+        timer = nil
+        guard AppInfo.channel != "dev", AppSettings.shared.automaticUpdateChecks else { return }
 
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
             self.checkSilently()
-            self.timer = Timer.scheduledTimer(withTimeInterval: self.checkInterval, repeats: true) { [weak self] _ in
+            let interval = TimeInterval(AppSettings.shared.updateCheckIntervalDays * 24 * 60 * 60)
+            self.timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
                 self?.checkSilently()
             }
         }
+        initialWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + initialCheckDelay, execute: work)
     }
 
+    /// 自动检查：交给菜单栏控制器处理（发现可用版本才打开窗口，跳过的版本不再提醒）；
+    /// 未注入处理方时退回系统通知。
     private func checkSilently() {
+        if let onAutomaticCheck {
+            onAutomaticCheck()
+            return
+        }
         check { [weak self] result in
             guard let self = self, case let .updateAvailable(update) = result else { return }
+            guard AppSettings.shared.skippedUpdateVersion != update.version else { return }
             let releaseIdentifier = update.pageURL.absoluteString
             guard UserDefaults.standard.string(forKey: self.notifiedVersionKey) != releaseIdentifier else { return }
 
@@ -71,20 +88,21 @@ final class UpdateChecker {
 
     /// 检查更新，结果回调在主线程
     func check(completion: @escaping (UpdateCheckResult) -> Void) {
-        let api = AppInfo.channel == "beta" ? AppInfo.releasesAPI : AppInfo.latestReleaseAPI
+        let includesPreviews = AppInfo.channel == "beta" || AppSettings.shared.receivePreviewUpdates
+        let api = includesPreviews ? AppInfo.releasesAPI : AppInfo.latestReleaseAPI
         var request = URLRequest(url: api)
         request.setValue("FinderWand", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
 
         URLSession.shared.dataTask(with: request) { data, response, error in
-            let result = Self.makeResult(data: data, response: response, error: error)
+            let result = Self.makeResult(data: data, response: response, error: error, includesPreviews: includesPreviews)
             DispatchQueue.main.async { completion(result) }
         }.resume()
     }
 
     /// 解析 API 响应得出结果
-    private static func makeResult(data: Data?, response: URLResponse?, error: Error?) -> UpdateCheckResult {
+    private static func makeResult(data: Data?, response: URLResponse?, error: Error?, includesPreviews: Bool) -> UpdateCheckResult {
         if let error = error {
             return .failed(error.localizedDescription)
         }
@@ -109,7 +127,8 @@ final class UpdateChecker {
             from: object,
             currentVersion: AppInfo.shortVersion,
             currentChannel: AppInfo.channel,
-            currentTag: AppInfo.releaseTag
+            currentTag: AppInfo.releaseTag,
+            includesPreviews: includesPreviews
         ), let tag = json["tag_name"] as? String else {
             return .upToDate
         }

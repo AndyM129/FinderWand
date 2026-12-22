@@ -137,4 +137,17 @@ final class TerminalLaunchScriptTests: XCTestCase {
         XCTAssertNil(AppSettings.resolveDirectory("relative/path"))
         XCTAssertNil(AppSettings.resolveDirectory(""))
     }
+
+    func testToolbarDirectoryFollowsPluginDirectoryUnlessOverridden() {
+        let plugins = AppSettings.defaultPluginsDirectory
+        let fallback = FWIPC.realHomeDirectory + "/.config/FinderWandPlugins/.ToolbarApps"
+        XCTAssertEqual(AppSettings.toolbarDirectory(in: [:], pluginsDirectory: plugins).path, fallback)
+        XCTAssertEqual(AppSettings.toolbarDirectory(in: ["toolbarAppsDirectory": "/tmp/fw-custom"], pluginsDirectory: plugins).path,
+                       "/tmp/fw-custom")
+        XCTAssertEqual(AppSettings.toolbarDirectory(in: ["toolbarAppsDirectory": "relative/path"], pluginsDirectory: plugins).path,
+                       fallback)
+        let customPlugins = URL(fileURLWithPath: "/tmp/fw-plugins", isDirectory: true)
+        XCTAssertEqual(AppSettings.toolbarDirectory(in: [:], pluginsDirectory: customPlugins).path,
+                       "/tmp/fw-plugins/.ToolbarApps")
+    }
 }

@@ -70,6 +70,30 @@ struct PluginMetadata {
     /// 工具栏按钮图标（`toolbarIcon`）：插件文件夹内的相对图片路径，或 `sf:<SF Symbol 名>`；
     /// 按模板图片渲染（只取形状，按明暗模式着色），缺省用默认图标
     var toolbarIcon: String?
+
+    /// 插件声明需要的系统权限（`permissions`），如 `accessibility`、`automation:finder`。
+    /// 仅为插件自述，不能证明脚本实际访问范围；宿主展示时须提示这一点。
+    var permissions: [String] = []
+}
+
+/// 插件可声明的权限及其展示文案；未识别的取值按原文展示
+enum PluginPermission {
+    static func displayName(_ raw: String) -> String {
+        let key = raw.lowercased()
+        switch key {
+        case "accessibility": return "辅助功能"
+        case "inputmonitoring": return "输入监控"
+        case "fulldiskaccess": return "完全磁盘访问"
+        case "notifications": return "通知"
+        default:
+            if key.hasPrefix("automation:") {
+                let target = raw.dropFirst("automation:".count)
+                let names = ["finder": "访达", "terminal": "终端", "iterm": "iTerm"]
+                return "自动化（\(names[target.lowercased()] ?? String(target))）"
+            }
+            return raw
+        }
+    }
 }
 
 /// 插件的使用方式（元信息 `entries`），可多选
@@ -228,10 +252,41 @@ enum PluginMetadataStore {
     }
 
     /// 使某个入口脚本的元信息缓存失效
-    private static func invalidateCache(path: String) {
+    static func invalidateCache(path: String) {
         lock.lock()
         cache.removeValue(forKey: path)
         lock.unlock()
+    }
+
+    /// 按原文顺序读取元信息块中的全部 `key: value`，包括宿主未识别的键。只读文本，不执行脚本。
+    static func rawEntries(forEntry entryURL: URL) -> [(key: String, value: String)] {
+        guard let content = try? String(contentsOf: entryURL, encoding: .utf8) else { return [] }
+
+        var entries: [(key: String, value: String)] = []
+        var insideBlock = false
+        for rawLine in content.components(separatedBy: "\n") {
+            if rawLine.hasPrefix("#!") { continue }
+            guard let comment = strippedCommentLine(rawLine) else {
+                if insideBlock { break }
+                continue
+            }
+            if comment == "---" {
+                if insideBlock { break }
+                insideBlock = true
+                continue
+            }
+            guard insideBlock, let colon = comment.firstIndex(of: ":") else { continue }
+            let key = String(comment[..<colon]).trimmingCharacters(in: .whitespaces)
+            let value = String(comment[comment.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            if !key.isEmpty { entries.append((key, value)) }
+        }
+        return entries
+    }
+
+    /// 内联数组值（`[a, b]`）拆分为元素，供详情页以标签展示
+    static func arrayItems(_ value: String) -> [String]? {
+        guard value.hasPrefix("["), value.hasSuffix("]") else { return nil }
+        return parseTags(value)
     }
 
     /// 解析一行 `key: value` 并写入元信息
@@ -267,6 +322,7 @@ enum PluginMetadataStore {
             }
             if !known.isEmpty { metadata.entries = Set(known) }
         case "toolbarIcon": metadata.toolbarIcon = value
+        case "permissions": metadata.permissions = parseTags(value)
         default: break // 未知 key 忽略，保证向后兼容
         }
     }

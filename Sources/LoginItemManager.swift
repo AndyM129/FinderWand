@@ -15,26 +15,33 @@ final class LoginItemManager {
         service.status == .enabled
     }
 
-    /// 启用开机自启
-    func enable() {
+    /// 启用开机自启；失败时返回原因
+    @discardableResult
+    func enable() -> String? {
         do {
             try service.register()
+            return nil
         } catch {
             NSLog("开机自启注册失败: \(error.localizedDescription)")
+            return error.localizedDescription
         }
     }
 
-    /// 关闭开机自启
-    func disable() {
+    /// 关闭开机自启；失败时返回原因
+    @discardableResult
+    func disable() -> String? {
         do {
             try service.unregister()
+            return nil
         } catch {
             NSLog("开机自启注销失败: \(error.localizedDescription)")
+            return error.localizedDescription
         }
     }
 
     /// 切换开机自启状态
-    func toggle() {
+    @discardableResult
+    func toggle() -> String? {
         isEnabled ? disable() : enable()
     }
 

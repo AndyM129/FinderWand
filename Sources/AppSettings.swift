@@ -15,6 +15,11 @@ final class AppSettings {
 
     /// 插件目录默认值（以 `~` 字面值写入 JSON，便于查看与手改）
     static let defaultPluginsDirectoryValue = "~/.config/FinderWandPlugins"
+    static let defaultLogRetentionDays = 7
+    static let defaultLogSegmentBytes = 1024 * 1024
+    static let logRetentionDayOptions = [3, 7, 14, 30]
+    static let logSegmentByteOptions = [512 * 1024, 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024]
+    static let updateCheckDayOptions = [1, 3, 7, 15]
 
     /// App 配置目录：真实 home 下的 `~/.config/FinderWand`
     static let configDirectory: URL = URL(fileURLWithPath: FWIPC.realHomeDirectory, isDirectory: true)
@@ -35,6 +40,8 @@ final class AppSettings {
     /// 串行队列保护内存副本，写入为原子写，避免并发动作互相覆盖
     private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.settings")
     private var values: [String: Any]
+    let effectivePluginsDirectory: URL
+    let effectiveToolbarDirectory: URL
 
     private init() {
         let existed = FileManager.default.fileExists(atPath: AppSettings.fileURL.path)
@@ -52,6 +59,9 @@ final class AppSettings {
         }
 
         values = loaded
+        let plugins = Self.pluginsDirectory(in: loaded)
+        effectivePluginsDirectory = plugins
+        effectiveToolbarDirectory = Self.toolbarDirectory(in: loaded, pluginsDirectory: plugins)
     }
 
     /// 终端 App 标识（对应终端驱动注册表的 id）；字段缺失或类型异常时回退系统「终端」
@@ -59,13 +69,18 @@ final class AppSettings {
         snapshot()["terminalApp"] as? String ?? "terminal"
     }
 
-    func setTerminalAppID(_ id: String) {
+    @discardableResult
+    func setTerminalAppID(_ id: String) -> Bool {
         set("terminalApp", id)
     }
 
     /// 当前插件目录：解析 `~` 与绝对路径，非法或缺失时回退默认目录
     var pluginsDirectory: URL {
-        guard let raw = snapshot()["pluginsDirectory"] as? String,
+        Self.pluginsDirectory(in: snapshot())
+    }
+
+    private static func pluginsDirectory(in values: [String: Any]) -> URL {
+        guard let raw = values["pluginsDirectory"] as? String,
               let url = AppSettings.resolveDirectory(raw)
         else { return AppSettings.defaultPluginsDirectory }
 
@@ -76,8 +91,120 @@ final class AppSettings {
     @discardableResult
     func setPluginsDirectory(_ raw: String) -> Bool {
         guard AppSettings.resolveDirectory(raw) != nil else { return false }
-        set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
-        return true
+        return set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    var toolbarDirectory: URL {
+        let values = snapshot()
+        return Self.toolbarDirectory(in: values, pluginsDirectory: Self.pluginsDirectory(in: values))
+    }
+
+    static func toolbarDirectory(in values: [String: Any], pluginsDirectory: URL) -> URL {
+        if let raw = values["toolbarAppsDirectory"] as? String, let url = resolveDirectory(raw) {
+            return url
+        }
+        return pluginsDirectory.appendingPathComponent(".ToolbarApps", isDirectory: true)
+    }
+
+    @discardableResult
+    func setToolbarDirectory(_ directory: URL?) -> Bool {
+        set("toolbarAppsDirectory", directory.map { $0.path as Any } ?? NSNull())
+    }
+
+    var logRetentionDays: Int {
+        AppSettings.allowed(snapshot()["logRetentionDays"] as? Int,
+                            options: AppSettings.logRetentionDayOptions,
+                            fallback: AppSettings.defaultLogRetentionDays)
+    }
+
+    @discardableResult
+    func setLogRetentionDays(_ days: Int) -> Bool {
+        guard AppSettings.logRetentionDayOptions.contains(days) else { return false }
+        return set("logRetentionDays", days)
+    }
+
+    var logSegmentBytes: Int {
+        AppSettings.allowed(snapshot()["logSegmentBytes"] as? Int,
+                            options: AppSettings.logSegmentByteOptions,
+                            fallback: AppSettings.defaultLogSegmentBytes)
+    }
+
+    @discardableResult
+    func setLogSegmentBytes(_ bytes: Int) -> Bool {
+        guard AppSettings.logSegmentByteOptions.contains(bytes) else { return false }
+        return set("logSegmentBytes", bytes)
+    }
+
+    var automaticUpdateChecks: Bool {
+        snapshot()["automaticUpdateChecks"] as? Bool ?? true
+    }
+
+    @discardableResult
+    func setAutomaticUpdateChecks(_ enabled: Bool) -> Bool {
+        set("automaticUpdateChecks", enabled)
+    }
+
+    var updateCheckIntervalDays: Int {
+        AppSettings.allowed(snapshot()["updateCheckIntervalDays"] as? Int,
+                            options: AppSettings.updateCheckDayOptions,
+                            fallback: 1)
+    }
+
+    @discardableResult
+    func setUpdateCheckIntervalDays(_ days: Int) -> Bool {
+        guard AppSettings.updateCheckDayOptions.contains(days) else { return false }
+        return set("updateCheckIntervalDays", days)
+    }
+
+    var receivePreviewUpdates: Bool {
+        snapshot()["receivePreviewUpdates"] as? Bool ?? false
+    }
+
+    @discardableResult
+    func setReceivePreviewUpdates(_ enabled: Bool) -> Bool {
+        set("receivePreviewUpdates", enabled)
+    }
+
+    /// 发现更新后自动下载并安装；默认开启
+    var autoInstallUpdates: Bool {
+        snapshot()["autoInstallUpdates"] as? Bool ?? true
+    }
+
+    @discardableResult
+    func setAutoInstallUpdates(_ enabled: Bool) -> Bool {
+        set("autoInstallUpdates", enabled)
+    }
+
+    /// 用户选择「跳过这个版本」的版本号；自动检查时不再提醒该版本
+    var skippedUpdateVersion: String? {
+        snapshot()["skippedUpdateVersion"] as? String
+    }
+
+    @discardableResult
+    func setSkippedUpdateVersion(_ version: String?) -> Bool {
+        set("skippedUpdateVersion", version.map { $0 as Any } ?? NSNull())
+    }
+
+    @discardableResult
+    func resetUserSettings() -> Bool {
+        let defaults: [String: Any] = [
+            "terminalApp": "terminal",
+            "pluginsDirectory": AppSettings.defaultPluginsDirectoryValue,
+            "toolbarAppsDirectory": NSNull(),
+            "logRetentionDays": AppSettings.defaultLogRetentionDays,
+            "logSegmentBytes": AppSettings.defaultLogSegmentBytes,
+            "automaticUpdateChecks": true,
+            "updateCheckIntervalDays": 1,
+            "receivePreviewUpdates": false,
+            "autoInstallUpdates": true,
+            "skippedUpdateVersion": NSNull()
+        ]
+        return update(defaults)
+    }
+
+    private static func allowed(_ value: Int?, options: [Int], fallback: Int) -> Int {
+        guard let value, options.contains(value) else { return fallback }
+        return value
     }
 
     /// 把配置中的路径展开为绝对 URL；只接受 `~`、`~/...` 与绝对路径，相对路径视为非法
@@ -105,16 +232,25 @@ final class AppSettings {
         queue.sync { values }
     }
 
-    private func set(_ key: String, _ value: Any?) {
+    @discardableResult
+    private func set(_ key: String, _ value: Any?) -> Bool {
+        update([key: value as Any])
+    }
+
+    @discardableResult
+    private func update(_ changes: [String: Any]) -> Bool {
         queue.sync {
             var copy = values
-            if let value {
-                copy[key] = value
-            } else {
-                copy.removeValue(forKey: key)
+            for (key, value) in changes {
+                if value is NSNull {
+                    copy.removeValue(forKey: key)
+                } else {
+                    copy[key] = value
+                }
             }
-            guard AppSettings.write(copy) else { return }
+            guard AppSettings.write(copy) else { return false }
             values = copy
+            return true
         }
     }
 
