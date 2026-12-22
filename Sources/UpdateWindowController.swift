@@ -21,6 +21,8 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
 
     /// 检查阶段被用户取消时回调
     var onCancelCheck: (() -> Void)?
+    var canInstallAutomatically: () -> Bool = { false }
+    var canInstall: () -> Bool = { true }
 
     func show(stage: Stage, onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -260,7 +262,7 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     }
 
     /// 直接进入下载阶段（开启「以后自动下载并安装」时由外部调用）
-    func beginDownload(_ update: UpdateInfo) {
+    func beginDownload(_ update: UpdateInfo, installAutomatically: Bool = false) {
         apply(.downloading(update))
         UpdateInstaller.shared.prepare(update, progress: { [weak self] value in
             self?.progress.doubleValue = value
@@ -269,6 +271,9 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
             switch result {
             case .success(let prepared):
                 self.apply(.ready(update, prepared))
+                if installAutomatically, AppSettings.shared.autoInstallUpdates, self.canInstallAutomatically() {
+                    self.commitInstall(prepared)
+                }
             case .failure(let error):
                 if case UpdateInstaller.InstallError.cancelled = error {
                     self.stage = .checking
@@ -285,7 +290,11 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func installAndRelaunch() {
-        guard case .ready(_, let prepared) = stage else { return }
+        guard case .ready(_, let prepared) = stage, canInstall() else { return }
+        commitInstall(prepared)
+    }
+
+    private func commitInstall(_ prepared: UpdateInstaller.PreparedUpdate) {
         stage = .checking
         UpdateInstaller.shared.installAndRelaunch(prepared)
     }

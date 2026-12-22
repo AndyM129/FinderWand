@@ -172,7 +172,7 @@ enum FWContextFile {
             version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0",
             channel: Bundle.main.object(forInfoDictionaryKey: "FWBuildChannel") as? String ?? "dev",
             configDir: AppSettings.configDirectory.path,
-            pluginsDir: AppSettings.shared.pluginsDirectory.path,
+            pluginsDir: AppSettings.shared.effectivePluginsDirectory.path,
             logPath: AppSettings.configDirectory.appendingPathComponent("logs", isDirectory: true).path
         )
     }

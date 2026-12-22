@@ -38,9 +38,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { nil }
 
     func showSettings() {
+        if let window {
+            let pointer = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? window.screen ?? NSScreen.main
+            if let frame = screen?.visibleFrame {
+                window.setFrameOrigin(NSPoint(x: (frame.midX - window.frame.width / 2).rounded(),
+                                              y: (frame.midY - window.frame.height / 2).rounded()))
+            }
+        }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func showInstalledPlugin(id: String) {
+        guard let plugin = PluginService.shared.installedPlugins().first(where: { $0.id == id }) else { return }
+        showSettings()
+        show(route: .pluginDetail(plugin.entryURL.path), recordHistory: true)
     }
 
     #if DEBUG
@@ -246,8 +260,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             controller = AdvancedSettingsViewController()
             title = SettingsPage.advanced.title
         case .page(.help):
-            controller = HelpSettingsViewController()
+            let help = HelpSettingsViewController()
+            help.onShowDiagnostics = { [weak self] in self?.show(route: .diagnosticReports, recordHistory: true) }
+            controller = help
             title = SettingsPage.help.title
+        case .diagnosticReports:
+            controller = DiagnosticReportsSettingsViewController()
+            title = "崩溃与卡顿记录"
         case .page(.about):
             controller = AboutSettingsViewController(onCheckUpdates: actions.checkForUpdates)
             title = SettingsPage.about.title
@@ -334,8 +353,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         canLeaveCurrentPage()
     }
 
-    private func canLeaveCurrentPage() -> Bool {
+    func canLeaveCurrentPage() -> Bool {
         (detailViewController as? SettingsPageViewController)?.canLeavePage() ?? true
+    }
+
+    var hasUnsavedChanges: Bool {
+        (detailViewController as? SettingsPageViewController)?.hasUnsavedChanges ?? false
     }
 }
 
@@ -445,7 +468,7 @@ private final class SettingsSidebarView: NSView {
         let name = SettingsLabel("FinderWand")
         name.font = .systemFont(ofSize: 21, weight: .bold)
         name.textColor = SettingsTheme.primaryText
-        let subtitle = SettingsLabel("文件操作工具")
+        let subtitle = SettingsLabel("访达魔杖・自由扩展与增强")
         subtitle.font = .systemFont(ofSize: 12, weight: .medium)
         subtitle.textColor = SettingsTheme.secondaryText
         let identity = NSStackView(views: [name, subtitle])

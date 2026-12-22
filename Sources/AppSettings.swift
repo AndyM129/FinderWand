@@ -40,6 +40,8 @@ final class AppSettings {
     /// 串行队列保护内存副本，写入为原子写，避免并发动作互相覆盖
     private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.settings")
     private var values: [String: Any]
+    let effectivePluginsDirectory: URL
+    let effectiveToolbarDirectory: URL
 
     private init() {
         let existed = FileManager.default.fileExists(atPath: AppSettings.fileURL.path)
@@ -57,6 +59,9 @@ final class AppSettings {
         }
 
         values = loaded
+        let plugins = Self.pluginsDirectory(in: loaded)
+        effectivePluginsDirectory = plugins
+        effectiveToolbarDirectory = Self.toolbarDirectory(in: loaded, pluginsDirectory: plugins)
     }
 
     /// 终端 App 标识（对应终端驱动注册表的 id）；字段缺失或类型异常时回退系统「终端」
@@ -64,13 +69,18 @@ final class AppSettings {
         snapshot()["terminalApp"] as? String ?? "terminal"
     }
 
-    func setTerminalAppID(_ id: String) {
+    @discardableResult
+    func setTerminalAppID(_ id: String) -> Bool {
         set("terminalApp", id)
     }
 
     /// 当前插件目录：解析 `~` 与绝对路径，非法或缺失时回退默认目录
     var pluginsDirectory: URL {
-        guard let raw = snapshot()["pluginsDirectory"] as? String,
+        Self.pluginsDirectory(in: snapshot())
+    }
+
+    private static func pluginsDirectory(in values: [String: Any]) -> URL {
+        guard let raw = values["pluginsDirectory"] as? String,
               let url = AppSettings.resolveDirectory(raw)
         else { return AppSettings.defaultPluginsDirectory }
 
@@ -82,6 +92,23 @@ final class AppSettings {
     func setPluginsDirectory(_ raw: String) -> Bool {
         guard AppSettings.resolveDirectory(raw) != nil else { return false }
         return set("pluginsDirectory", raw.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    var toolbarDirectory: URL {
+        let values = snapshot()
+        return Self.toolbarDirectory(in: values, pluginsDirectory: Self.pluginsDirectory(in: values))
+    }
+
+    static func toolbarDirectory(in values: [String: Any], pluginsDirectory: URL) -> URL {
+        if let raw = values["toolbarAppsDirectory"] as? String, let url = resolveDirectory(raw) {
+            return url
+        }
+        return pluginsDirectory.appendingPathComponent(".ToolbarApps", isDirectory: true)
+    }
+
+    @discardableResult
+    func setToolbarDirectory(_ directory: URL?) -> Bool {
+        set("toolbarAppsDirectory", directory.map { $0.path as Any } ?? NSNull())
     }
 
     var logRetentionDays: Int {
@@ -163,6 +190,7 @@ final class AppSettings {
         let defaults: [String: Any] = [
             "terminalApp": "terminal",
             "pluginsDirectory": AppSettings.defaultPluginsDirectoryValue,
+            "toolbarAppsDirectory": NSNull(),
             "logRetentionDays": AppSettings.defaultLogRetentionDays,
             "logSegmentBytes": AppSettings.defaultLogSegmentBytes,
             "automaticUpdateChecks": true,

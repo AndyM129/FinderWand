@@ -82,6 +82,8 @@ class SettingsPageViewController: NSViewController {
     /// 页面在导航或关闭窗口前可拦截，返回 false 表示保持当前页面。
     func canLeavePage() -> Bool { true }
 
+    var hasUnsavedChanges: Bool { false }
+
     /// 页头标题左侧的图标；返回 nil 表示只显示标题文字。
     func headerIcon() -> NSImageView? { nil }
 
@@ -89,7 +91,7 @@ class SettingsPageViewController: NSViewController {
     func headerAccessory() -> NSView? { nil }
 
     /// 分区标题为空时不加标题，只新建圆角容器，并且不插入额外的分区间距
-    func addSection(_ title: String) {
+    func addSection(_ title: String, accessory: NSView? = nil) {
         let label = SettingsLabel(title)
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = SettingsTheme.secondaryText
@@ -97,8 +99,27 @@ class SettingsPageViewController: NSViewController {
             if !content.arrangedSubviews.isEmpty {
                 content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
             }
-            content.addArrangedSubview(label)
-            content.setCustomSpacing(10, after: label)
+            if let accessory {
+                let heading = NSView()
+                label.translatesAutoresizingMaskIntoConstraints = false
+                accessory.translatesAutoresizingMaskIntoConstraints = false
+                heading.addSubview(label)
+                heading.addSubview(accessory)
+                content.addArrangedSubview(heading)
+                NSLayoutConstraint.activate([
+                    heading.widthAnchor.constraint(equalTo: content.widthAnchor),
+                    label.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+                    label.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
+                    accessory.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 8),
+                    accessory.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+                    accessory.topAnchor.constraint(equalTo: heading.topAnchor),
+                    accessory.bottomAnchor.constraint(equalTo: heading.bottomAnchor)
+                ])
+                content.setCustomSpacing(10, after: heading)
+            } else {
+                content.addArrangedSubview(label)
+                content.setCustomSpacing(10, after: label)
+            }
         }
 
         let group = NSStackView()
@@ -118,7 +139,8 @@ class SettingsPageViewController: NSViewController {
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
                  subtitleLines: Int = 1, controlSpacing: CGFloat = 24,
-                 titleDetail: String? = nil, fillsCopyWidth: Bool = false,
+                 titleDetail: String? = nil, titleAccessory: NSView? = nil,
+                 fillsCopyWidth: Bool = false, icon: NSImageView? = nil,
                  onClick: (() -> Void)? = nil) -> NSView {
         if currentGroup == nil { addSection("") }
         guard let group = currentGroup else { return NSView() }
@@ -132,16 +154,22 @@ class SettingsPageViewController: NSViewController {
         let titleLabel = SettingsLabel(title)
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.textColor = SettingsTheme.primaryText
-        let titleLine: NSView
+        var titleViews: [NSView] = [titleLabel]
         if let titleDetail, !titleDetail.isEmpty {
             let detailLabel = SettingsLabel(titleDetail)
             detailLabel.font = .systemFont(ofSize: 11, weight: .medium)
             detailLabel.textColor = SettingsTheme.secondaryText
             detailLabel.lineBreakMode = .byTruncatingTail
-            let line = NSStackView(views: [titleLabel, detailLabel])
+            titleViews.append(detailLabel)
+        }
+        if let titleAccessory { titleViews.append(titleAccessory) }
+        let titleLine: NSView
+        if titleViews.count > 1 {
+            let line = NSStackView(views: titleViews)
             line.orientation = .horizontal
             line.alignment = .firstBaseline
             line.spacing = 6
+            line.widthAnchor.constraint(lessThanOrEqualToConstant: ceil(line.fittingSize.width)).isActive = true
             titleLine = line
         } else {
             titleLine = titleLabel
@@ -151,7 +179,7 @@ class SettingsPageViewController: NSViewController {
         subtitleLabel.textColor = SettingsTheme.secondaryText
         subtitleLabel.usesSingleLineMode = subtitleLines == 1
         subtitleLabel.maximumNumberOfLines = subtitleLines
-        subtitleLabel.lineBreakMode = subtitleLines == 1 ? .byTruncatingMiddle : .byTruncatingTail
+        subtitleLabel.lineBreakMode = subtitleLines == 1 ? .byTruncatingMiddle : .byWordWrapping
         subtitleLabel.cell?.truncatesLastVisibleLine = true
         if subtitleLines > 1 {
             subtitleLabel.cell?.wraps = true
@@ -169,11 +197,26 @@ class SettingsPageViewController: NSViewController {
             copy.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
             copy.centerYAnchor.constraint(equalTo: card.centerYAnchor)
         ]
+        if let icon {
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(icon)
+            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12)
+            constraints += [
+                icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
+                icon.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 32),
+                icon.heightAnchor.constraint(equalToConstant: 32)
+            ]
+        }
         if !fillsCopyWidth {
             constraints.append(subtitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 430))
+        } else {
+            constraints.append(subtitleLabel.widthAnchor.constraint(equalTo: copy.widthAnchor))
         }
         if let control {
             control.translatesAutoresizingMaskIntoConstraints = false
+            control.setContentHuggingPriority(.required, for: .horizontal)
+            control.setContentCompressionResistancePriority(.required, for: .horizontal)
             card.addSubview(control)
             constraints += [
                 fillsCopyWidth
@@ -182,11 +225,10 @@ class SettingsPageViewController: NSViewController {
                 control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -22),
                 control.centerYAnchor.constraint(equalTo: card.centerYAnchor)
             ]
-            if fillsCopyWidth {
-                constraints.append(subtitleLabel.widthAnchor.constraint(equalTo: copy.widthAnchor))
-            }
         } else {
-            constraints.append(copy.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22))
+            constraints.append(fillsCopyWidth
+                ? copy.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -22)
+                : copy.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22))
         }
         NSLayoutConstraint.activate(constraints)
         group.addArrangedSubview(card)
@@ -234,8 +276,30 @@ class SettingsPageViewController: NSViewController {
         return button
     }
 
+    func symbolButton(_ symbol: String, label: String, action: Selector) -> NSButton {
+        let control = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(),
+                               target: self, action: action)
+        control.bezelStyle = .rounded
+        control.isBordered = false
+        control.contentTintColor = SettingsTheme.secondaryText
+        control.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+        control.toolTip = label
+        control.setAccessibilityLabel(label)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            control.widthAnchor.constraint(equalToConstant: 28),
+            control.heightAnchor.constraint(equalToConstant: 28)
+        ])
+        return control
+    }
+
     func buttons(_ items: [(String, Selector)]) -> NSStackView {
-        let stack = NSStackView(views: items.map { button($0.0, action: $0.1) })
+        let controls = items.map { button($0.0, action: $0.1) }
+        for control in controls {
+            control.setContentHuggingPriority(.required, for: .horizontal)
+            control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        let stack = NSStackView(views: controls)
         stack.orientation = .horizontal
         stack.spacing = 8
         return stack
@@ -295,6 +359,20 @@ final class SettingsLabel: NSTextField {
     }
 }
 
+private final class DottedAuthorButton: NSButton {
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let cell else { return }
+        let title = cell.titleRect(forBounds: bounds)
+        let end = min(title.maxX, title.minX + attributedTitle.size().width)
+        let y = isFlipped ? title.maxY - 0.5 : title.minY - 0.5
+        SettingsTheme.secondaryText.withAlphaComponent(0.55).setFill()
+        for x in stride(from: title.minX + 0.5, to: end, by: 2.8) {
+            NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 1.2, height: 1.2)).fill()
+        }
+    }
+}
+
 final class PluginsSettingsViewController: SettingsPageViewController {
     private let actions: SettingsActions
     private let onSelectPlugin: (PluginService.InstalledPlugin) -> Void
@@ -312,40 +390,130 @@ final class PluginsSettingsViewController: SettingsPageViewController {
     deinit { NotificationCenter.default.removeObserver(self) }
 
     override func buildContent() {
-        addSection("插件管理")
-        addCard(title: "插件目录",
-                subtitle: AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                control: buttons([("在 Finder 中显示", #selector(openPluginDirectory)), ("刷新列表", #selector(refresh))]))
-        addCard(title: "新增插件", subtitle: "GitHub 来源默认以停用状态安装，请检查后再启用。",
-                control: buttons([("新建插件", #selector(newPlugin)), ("从 GitHub 安装…", #selector(installGitHub)), ("从本地目录安装…", #selector(installDirectory))]))
-
         let plugins = PluginService.shared.installedPlugins()
-        addSection("已安装插件（\(plugins.count)）")
+        let controls = NSStackView(views: [
+            symbolButton("plus", label: "新增插件", action: #selector(showAddPluginMenu(_:))),
+            symbolButton("arrow.clockwise", label: "刷新列表", action: #selector(refresh)),
+            symbolButton("folder", label: "打开插件目录", action: #selector(openPluginDirectory))
+        ])
+        controls.orientation = .horizontal
+        controls.spacing = 4
+        addSection("已安装插件（\(plugins.count)）", accessory: controls)
         if plugins.isEmpty {
-            addCard(title: "暂无插件", subtitle: "通过上方“新建插件”或安装按钮添加插件。")
+            addCard(title: "暂无插件", subtitle: "点击上方的「＋」新建或安装插件。")
         }
         for plugin in plugins {
             let metadata = plugin.metadata
             let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
             let compatibility = metadata.schemaRejection(pluginID: plugin.id) == nil ? nil : "需升级到 v2 契约"
-            let details = [version, plugin.id, metadata.author.map { "作者：\($0)" }, compatibility].compactMap { $0 }
+            let details = NSStackView(views: [metadataView(version, symbol: "tag"),
+                                              metadataView(plugin.id, symbol: "number")] +
+                [authorView(metadata)].compactMap { $0 })
+            details.orientation = .horizontal
+            details.alignment = .firstBaseline
+            details.spacing = 8
             addCard(title: metadata.title ?? plugin.id,
                     subtitle: metadata.pluginDescription ?? "未填写插件描述",
-                    control: pluginControls(plugin),
+                    control: pluginSwitch(plugin),
                     subtitleLines: 2,
                     controlSpacing: 22,
-                    titleDetail: details.joined(separator: "  "),
-                    fillsCopyWidth: true) { [weak self] in self?.onSelectPlugin(plugin) }
+                    titleDetail: compatibility,
+                    titleAccessory: details,
+                    fillsCopyWidth: true, icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
         }
     }
 
-    private func pluginControls(_ plugin: PluginService.InstalledPlugin) -> NSView {
+    private func pluginIcon(_ plugin: PluginService.InstalledPlugin) -> NSImageView {
+        let icon = NSImageView(image: NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil) ?? NSImage())
+        icon.symbolConfiguration = .init(pointSize: 18, weight: .medium)
+        icon.contentTintColor = SettingsTheme.secondaryText
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        PluginIconLoader.resolveImage(raw: plugin.metadata.iconUrl, pluginFolder: plugin.entryURL.deletingLastPathComponent()) { [weak icon] image in
+            if let image { icon?.image = PluginIconLoader.rounded(image, side: 32) }
+        }
+        return icon
+    }
+
+    private func pluginSwitch(_ plugin: PluginService.InstalledPlugin) -> NSSwitch {
         let toggle = NSSwitch()
         toggle.state = plugin.metadata.enabled ? .on : .off
         toggle.target = self
         toggle.action = #selector(togglePlugin(_:))
         toggle.identifier = NSUserInterfaceItemIdentifier(plugin.entryURL.path)
+        toggle.setAccessibilityLabel("启用 \(plugin.metadata.title ?? plugin.id)")
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
         return toggle
+    }
+
+    private func authorView(_ metadata: PluginMetadata) -> NSView? {
+        guard let name = metadata.author?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        let icon = NSImage(systemSymbolName: "person", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let color = SettingsTheme.secondaryText
+        guard let address = metadata.authorUrl, let url = URL(string: address),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+            return metadataView(name, symbol: "person")
+        }
+
+        let link = DottedAuthorButton(title: name, target: self, action: #selector(openSupport(_:)))
+        link.isBordered = false
+        link.image = icon
+        link.imagePosition = .imageLeading
+        link.contentTintColor = color
+        link.lineBreakMode = .byTruncatingTail
+        link.attributedTitle = NSAttributedString(string: name, attributes: [
+            .font: font,
+            .foregroundColor: color
+        ])
+        link.identifier = NSUserInterfaceItemIdentifier(address)
+        link.toolTip = "打开 \(name) 的主页"
+        link.setAccessibilityLabel(link.toolTip)
+        link.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return link
+    }
+
+    private func metadataView(_ text: String, symbol: String) -> NSView {
+        let label = SettingsLabel(text)
+        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.textColor = SettingsTheme.secondaryText
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        image.symbolConfiguration = .init(pointSize: 10, weight: .medium)
+        image.contentTintColor = SettingsTheme.secondaryText
+        image.setAccessibilityElement(false)
+        let stack = NSStackView(views: [image, label])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 3
+        return stack
+    }
+
+    @objc private func openSupport(_ sender: NSButton) {
+        guard let address = sender.identifier?.rawValue, let url = URL(string: address) else { return }
+        if !NSWorkspace.shared.open(url) { showPluginError("无法打开作者主页", detail: address) }
+    }
+
+    private func showPluginError(_ title: String, detail: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = detail
+        if let window = view.window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+    }
+
+    @objc private func showAddPluginMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for (title, action) in [("新建插件…", #selector(newPlugin)),
+                                ("从 GitHub 安装…", #selector(installGitHub)),
+                                ("从本地目录安装…", #selector(installDirectory))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: sender.bounds.minX, y: sender.bounds.minY - 4), in: sender)
     }
 
     @objc private func newPlugin() { actions.newPlugin() }
@@ -364,7 +532,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         let succeeded = PluginMetadataStore.setEnabled(sender.state == .on, forEntry: URL(fileURLWithPath: path))
         if !succeeded {
             sender.state = sender.state == .on ? .off : .on
-            NSSound.beep()
+            showPluginError("无法保存插件启用状态", detail: path)
         } else {
             NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
         }
@@ -375,6 +543,9 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
 final class PermissionsSettingsViewController: SettingsPageViewController {
     private var notificationStatus = "检查中…"
+    private var guide: NSPanel?
+
+    deinit { guide?.close() }
 
     override func viewWillAppear() {
         super.viewWillAppear()
@@ -395,9 +566,9 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         addCard(title: "输入监控", subtitle: CGPreflightListenEventAccess() ? "已允许" : "未允许，无法拦截工具栏 Option 点击",
                 control: button("打开输入监控设置", action: #selector(openInputMonitoring)))
         addCard(title: "通知", subtitle: notificationStatus, control: button("打开通知设置", action: #selector(openNotifications)))
-        addCard(title: "自动化", subtitle: "首次控制 Finder 或终端时由系统询问",
+        addCard(title: "自动化", subtitle: "状态未知。用于控制 Finder 或终端，可前往系统设置核对。",
                 control: button("打开自动化设置", action: #selector(openAutomation)))
-        addCard(title: "完全磁盘访问", subtitle: FullDiskAccess.isGranted ? "已允许" : "未允许，插件无法访问受保护目录（按需开启）",
+        addCard(title: "完全磁盘访问", subtitle: "状态未知。插件需要访问受保护目录时，可前往系统设置核对。",
                 control: button("打开完全磁盘访问设置", action: #selector(openFullDiskAccess)))
 
         addSection("状态检查")
@@ -415,20 +586,106 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func openExtensions() { FIFinderSyncController.showExtensionManagementInterface() }
-    @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility") }
-    @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent") }
+    @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能") }
+    @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控") }
     @objc private func openAutomation() { openPrivacy("Privacy_Automation") }
-    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles") }
+    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles", guideTitle: "完全磁盘访问") }
     @objc private func recheck() { viewWillAppear() }
     @objc private func openNotifications() { open("x-apple.systempreferences:com.apple.Notifications-Settings.extension") }
 
-    private func openPrivacy(_ anchor: String) {
-        open("x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+    private func openPrivacy(_ anchor: String, guideTitle: String? = nil) {
+        guard open("x-apple.systempreferences:com.apple.preference.security?\(anchor)"), let guideTitle else { return }
+        showGuide(for: guideTitle)
     }
 
-    private func open(_ value: String) {
-        guard let url = URL(string: value) else { return }
-        NSWorkspace.shared.open(url)
+    @discardableResult
+    private func open(_ value: String) -> Bool {
+        if let url = URL(string: value), NSWorkspace.shared.open(url) { return true }
+        let alert = NSAlert()
+        alert.messageText = "无法打开系统设置"
+        alert.informativeText = "请从苹果菜单手动打开系统设置，以检查对应权限。"
+        if let window = view.window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+        return false
+    }
+
+    private func showGuide(for permission: String) {
+        guide?.close()
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 292, height: 132),
+                            styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.title = "开启\(permission)"
+        panel.hidesOnDeactivate = false
+        panel.level = .floating
+        let appName = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
+        let app = PermissionGuideAppIcon(appURL: Bundle.main.bundleURL)
+        let instructions = NSTextField(wrappingLabelWithString: "将图标拖到「\(permission)」列表，再打开 \(appName) 的开关。也可点击列表下方的「＋」手动添加。")
+        instructions.preferredMaxLayoutWidth = 190
+        let row = NSStackView(views: [app, instructions])
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        guard let contentView = panel.contentView else { return }
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            app.widthAnchor.constraint(equalToConstant: 52), app.heightAnchor.constraint(equalToConstant: 52),
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            row.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+        ])
+        panel.center()
+        guide = panel
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak panel] in
+            guard let self, let panel, self.guide === panel else { return }
+            self.placeGuide(panel)
+            panel.orderFrontRegardless()
+        }
+    }
+
+    private func placeGuide(_ panel: NSPanel) {
+        guard let primary = NSScreen.screens.first else { return }
+        let settingsPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        let bounds = windows?.first(where: {
+            settingsPID != nil && ($0[kCGWindowOwnerPID as String] as? Int32) == settingsPID &&
+                ($0[kCGWindowLayer as String] as? Int) == 0
+        })?[kCGWindowBounds as String] as? [String: CGFloat]
+        let target = bounds.flatMap { rect -> NSRect? in
+            guard let x = rect["X"], let y = rect["Y"], let width = rect["Width"], let height = rect["Height"] else { return nil }
+            return NSRect(x: x, y: primary.frame.maxY - y - height, width: width, height: height)
+        }
+        let screen = target.flatMap { target in NSScreen.screens.first { $0.frame.contains(NSPoint(x: target.midX, y: target.midY)) } }
+            ?? view.window?.screen ?? primary
+        let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+        let size = panel.frame.size
+        let outside = target.map { $0.maxX + 12 + size.width <= visible.maxX ? $0.maxX + 12 : $0.minX - 12 - size.width }
+        panel.setFrameOrigin(NSPoint(x: max(visible.minX, min(visible.maxX - size.width, outside ?? visible.maxX - size.width)),
+                                    y: max(visible.minY, min(visible.maxY - size.height, (target?.maxY ?? visible.maxY) - size.height))))
+    }
+}
+
+private final class PermissionGuideAppIcon: NSImageView, NSDraggingSource {
+    private let appURL: URL
+
+    init(appURL: URL) {
+        self.appURL = appURL
+        super.init(frame: .zero)
+        image = NSWorkspace.shared.icon(forFile: appURL.path)
+        imageScaling = .scaleProportionallyUpOrDown
+        setAccessibilityLabel("可拖动的 FinderWand 应用图标")
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let image else { return }
+        let item = NSDraggingItem(pasteboardWriter: appURL as NSURL)
+        item.setDraggingFrame(bounds, contents: image)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
     }
 }
 
@@ -519,8 +776,10 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         PluginService.shared.clearRunLogs { [weak self] _ in
-            self?.logSize = ByteCountFormatter.string(fromByteCount: 0, countStyle: .file)
-            self?.rebuild()
+            PluginService.shared.logStorageSize { [weak self] size in
+                self?.logSize = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+                self?.rebuild()
+            }
         }
     }
 
@@ -528,15 +787,23 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "恢复默认设置？"
-        alert.informativeText = "FinderWand 会恢复终端、插件目录、日志、更新与开机自动运行设置。插件目录中的文件不会被移动或删除。"
+        alert.informativeText = "FinderWand 会恢复终端、插件目录、工具栏 App 目录、日志、更新与开机自动运行设置。目录设置会在重启后生效，现有文件保留在原处。"
         alert.addButton(withTitle: "恢复默认")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         guard AppSettings.shared.resetUserSettings() else {
-            NSSound.beep()
+            let failure = NSAlert()
+            failure.messageText = "无法恢复默认设置"
+            failure.informativeText = "请检查设置文件是否可写。"
+            failure.runModal()
             return
         }
-        LoginItemManager.shared.enable()
+        if !LoginItemManager.shared.isEnabled, let reason = LoginItemManager.shared.enable() {
+            let failure = NSAlert()
+            failure.messageText = "无法恢复开机自动运行"
+            failure.informativeText = reason
+            failure.runModal()
+        }
         UpdateChecker.shared.restartAutomaticChecks()
         PluginService.shared.applyLogRetention()
         rebuild()
@@ -544,6 +811,8 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
 }
 
 final class HelpSettingsViewController: SettingsPageViewController {
+    var onShowDiagnostics: (() -> Void)?
+
     override func buildContent() {
         addSection("快速上手")
         for step in Self.quickStart {
@@ -561,25 +830,16 @@ final class HelpSettingsViewController: SettingsPageViewController {
                 control: button("发送意见…", action: #selector(sendSuggestion)))
         let pending = FeedbackService.unreportedReports().count
         addCard(title: "问题反馈",
-                subtitle: pending > 0 ? "将附带 \(pending) 条未反馈的崩溃与卡顿记录。" : "通过邮件报告问题；暂无未反馈的崩溃与卡顿记录。",
+                subtitle: pending > 0 ? "准备包含 \(pending) 条诊断记录的邮件草稿。发送结果由邮件客户端显示。" : "通过邮件报告问题；暂无待附加的诊断记录。",
                 control: button("报告问题…", action: #selector(sendIssue)))
         addCard(title: "GitHub Issues", subtitle: "公开提交问题。请不要附带含隐私信息的日志。",
                 control: button("新建 Issue", action: #selector(openIssues)))
 
-        addSection("崩溃与卡顿记录（\(FeedbackService.reports().count)）")
-        let reports = FeedbackService.reports().prefix(10)
-        if reports.isEmpty {
-            addCard(title: "暂无记录", subtitle: "系统诊断报告中没有 FinderWand 的崩溃或卡顿记录。")
-        }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        for report in reports {
-            addCard(title: report.isHang ? "卡顿" : "崩溃",
-                    subtitle: "\(formatter.string(from: report.date)) · \(report.url.lastPathComponent)") {
-                NSWorkspace.shared.activateFileViewerSelecting([report.url])
-            }
-        }
+        addCard(title: "崩溃与卡顿记录", subtitle: "\(pending) 条待反馈",
+                control: button("查看记录", action: #selector(showDiagnostics)))
     }
+
+    @objc private func showDiagnostics() { onShowDiagnostics?() }
 
     @objc private func openWiki() { NSWorkspace.shared.open(AppInfo.repositoryURL.appendingPathComponent("wiki")) }
     @objc private func openRepository() { NSWorkspace.shared.open(AppInfo.repositoryURL) }
@@ -596,6 +856,30 @@ final class HelpSettingsViewController: SettingsPageViewController {
     @objc private func sendIssue() {
         FeedbackService.sendIssue()
         rebuild()
+    }
+}
+
+final class DiagnosticReportsSettingsViewController: SettingsPageViewController {
+    override func buildContent() {
+        let reports = FeedbackService.reports()
+        let pending = Set(FeedbackService.unreportedReports().map(\.url))
+        addSection("诊断记录（\(reports.count)）")
+        if reports.isEmpty {
+            addCard(title: "暂无记录", subtitle: "系统诊断报告中没有 FinderWand 的崩溃或卡顿记录。")
+        }
+        for report in reports {
+            let kind = report.isHang ? "卡顿" : "崩溃"
+            let status = pending.contains(report.url) ? "待反馈" : "历史记录"
+            let date = report.date.formatted(date: .abbreviated, time: .shortened)
+            let reveal = button("在 Finder 中显示", action: #selector(revealReport(_:)))
+            reveal.identifier = NSUserInterfaceItemIdentifier(report.url.path)
+            addCard(title: "\(kind) · \(date) · \(status)", subtitle: report.url.lastPathComponent, control: reveal)
+        }
+    }
+
+    @objc private func revealReport(_ sender: NSButton) {
+        guard let path = sender.identifier?.rawValue else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 }
 

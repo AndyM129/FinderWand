@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Finder 工具栏按钮（启动器 App）的生成与管理（主 App 侧）
 ///
 /// 每个声明了 `entries: [toolbar]` 的插件对应一个启动器：
-///   `~/Applications/<宿主名> Toolbar/<插件标题>.app`
+/// 新按钮写入当前生效的工具栏 App 目录。
 /// 由宿主内置的启动器模板复制而来，写入插件 id、宿主 BundleID、独立 BundleID 与按钮图标后 ad-hoc 重签名。
 /// 本机生成的文件不带隔离属性，不会触发「已阻止打开」。
 ///
@@ -38,15 +38,33 @@ final class ToolbarButtonManager {
     /// 串行处理生成、重绘，避免并发改写同一个 App
     private let queue = DispatchQueue(label: "io.github.andym129.finder-wand.toolbar")
 
-    /// 按钮所在目录：开发版与正式版分开，互不覆盖
+    /// 本次启动生效的生成目录
     var directory: URL {
+        AppSettings.shared.effectiveToolbarDirectory
+    }
+
+    private var legacyDirectory: URL {
         let hostName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "FinderWand"
         return URL(fileURLWithPath: FWIPC.realHomeDirectory, isDirectory: true)
             .appendingPathComponent("Applications/\(hostName) Toolbar", isDirectory: true)
     }
 
+    /// 记录已生效的生成目录，以便后续切换目录时仍可管理原处的按钮。
+    private static let directoriesKey = "FWToolbarLauncherDirectories"
+    private var knownDirectories: [URL] = []
+
     /// 开始工作：启动时同步一次，并在系统切换明暗模式时重绘按钮图标
     func start() {
+        guard knownDirectories.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        let saved = defaults.stringArray(forKey: Self.directoriesKey) ?? []
+        knownDirectories = ([directory, legacyDirectory] + saved.compactMap(AppSettings.resolveDirectory))
+            .reduce(into: []) { directories, url in
+                if !directories.contains(where: { $0.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) {
+                    directories.append(url)
+                }
+            }
+        defaults.set(knownDirectories.map(\.path), forKey: Self.directoriesKey)
         DistributedNotificationCenter.default().addObserver(self,
                                                             selector: #selector(appearanceChanged),
                                                             name: Notification.Name("AppleInterfaceThemeChangedNotification"),
@@ -65,14 +83,22 @@ final class ToolbarButtonManager {
 
     /// 列出已生成的按钮（按 Info.plist 里记录的插件 id 识别，不依赖文件名）
     func buttons() -> [Button] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return knownDirectories.flatMap(buttons(in:))
+    }
 
+    private func buttons(in directory: URL) -> [Button] {
+        guard let hostID = Bundle.main.bundleIdentifier else { return [] }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory,
+            includingPropertiesForKeys: [.isSymbolicLinkKey])) ?? []
         return urls
-            .filter { $0.pathExtension == "app" }
+            .filter { $0.pathExtension == "app" && (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
             .compactMap { url in
                 guard
                     let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
-                    let pluginID = info["FWToolbarPluginID"] as? String
+                    info["FWHostBundleID"] as? String == hostID,
+                    let pluginID = info["FWToolbarPluginID"] as? String,
+                    info["CFBundleIdentifier"] as? String == "\(hostID).toolbar.\(Self.bundleIDComponent(pluginID))"
                 else { return nil }
 
                 return Button(pluginID: pluginID, url: url, signature: info["FWToolbarSignature"] as? String ?? "")
@@ -80,12 +106,17 @@ final class ToolbarButtonManager {
     }
 
     func button(for pluginID: String) -> Button? {
-        buttons().first { $0.pluginID == pluginID }
+        let matches = buttons().filter { $0.pluginID == pluginID }
+        let current = directory.resolvingSymlinksInPath().path
+        return matches.first {
+            $0.url.deletingLastPathComponent().resolvingSymlinksInPath().path == current
+                && usesPluginIDName($0.url, pluginID: pluginID)
+        } ?? matches.first
     }
 
     // MARK: - 同步
 
-    /// 在后台同步：删掉失效按钮（插件已卸载或不再声明 toolbar），重新生成签名不一致的按钮
+    /// 在后台原地更新签名不一致的按钮
     func syncInBackground(completion: (() -> Void)? = nil) {
         let isDark = Self.isDarkMode()
         queue.async {
@@ -99,14 +130,11 @@ final class ToolbarButtonManager {
                                  uniquingKeysWith: { first, _ in first })
 
         for button in buttons() {
-            guard let plugin = plugins[button.pluginID], plugin.metadata.entries.contains(.toolbar) else {
-                // 移到废纸篓而非直接删除，误删可恢复
-                try? FileManager.default.trashItem(at: button.url, resultingItemURL: nil)
-                continue
-            }
+            // 切换目录或磁盘离线时，插件可能暂时无法枚举。
+            guard let plugin = plugins[button.pluginID], plugin.metadata.entries.contains(.toolbar) else { continue }
 
             if button.signature != signature(for: plugin, isDark: isDark) {
-                _ = generate(plugin: plugin, isDark: isDark)
+                _ = generate(plugin: plugin, isDark: isDark, existing: button)
             }
         }
     }
@@ -115,7 +143,7 @@ final class ToolbarButtonManager {
 
     /// 生成结果
     enum GenerateResult {
-        case success(URL)
+        case success(URL, created: Bool)
         case failure(String)
     }
 
@@ -124,38 +152,54 @@ final class ToolbarButtonManager {
                               completion: @escaping (GenerateResult) -> Void) {
         let isDark = Self.isDarkMode()
         queue.async {
-            let result = self.generate(plugin: plugin, isDark: isDark)
+            // 已固定的旧名称按钮留在原处，新命名的按钮在当前目录内替换。
+            let existing = self.buttons(in: self.directory).first {
+                $0.pluginID == plugin.id && self.usesPluginIDName($0.url, pluginID: plugin.id)
+            }
+            let result = self.generate(plugin: plugin, isDark: isDark, existing: existing)
             DispatchQueue.main.async { completion(result) }
         }
     }
 
     /// 移除某插件的按钮（移到废纸篓）
-    @discardableResult
-    func remove(pluginID: String) -> Bool {
-        guard let button = button(for: pluginID) else { return false }
-
-        return (try? FileManager.default.trashItem(at: button.url, resultingItemURL: nil)) != nil
+    func remove(pluginID: String, completion: @escaping (Bool) -> Void) {
+        queue.async {
+            let removed = self.button(for: pluginID).map {
+                (try? FileManager.default.trashItem(at: $0.url, resultingItemURL: nil)) != nil
+            } ?? false
+            DispatchQueue.main.async { completion(removed) }
+        }
     }
 
-    private func generate(plugin: PluginService.InstalledPlugin, isDark: Bool) -> GenerateResult {
+    func removeUninstalledButtons(pluginID: String) {
+        queue.async {
+            for button in self.buttons() where button.pluginID == pluginID {
+                try? FileManager.default.trashItem(at: button.url, resultingItemURL: nil)
+            }
+        }
+    }
+
+    private func generate(plugin: PluginService.InstalledPlugin, isDark: Bool, existing: Button?) -> GenerateResult {
+        if let reason = plugin.metadata.schemaRejection(pluginID: plugin.id) { return .failure(reason) }
+        guard plugin.metadata.enabled, plugin.metadata.entries.contains(.toolbar) else {
+            return .failure("当前插件未启用或未声明工具栏入口")
+        }
         guard let template = Bundle.main.resourceURL?.appendingPathComponent(Self.templateName),
               FileManager.default.fileExists(atPath: template.path) else {
             return .failure("未找到内置的工具栏按钮模板")
         }
 
         let fileManager = FileManager.default
+        let destination = existing?.url ?? directory.appendingPathComponent(appFileName(for: plugin))
+        let parent = destination.deletingLastPathComponent()
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
         } catch {
             return .failure("创建目录失败：\(error.localizedDescription)")
         }
 
-        let existing = button(for: plugin.id)
-        let destination = existing?.url ?? directory.appendingPathComponent(appFileName(for: plugin))
-
         // 先在临时目录组装好再替换，失败时不破坏已有按钮
-        let staging = fileManager.temporaryDirectory
-            .appendingPathComponent("FinderWandToolbar-\(UUID().uuidString)", isDirectory: true)
+        let staging = parent.appendingPathComponent(".FinderWandToolbar-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: staging) }
 
         let stagedApp = staging.appendingPathComponent(destination.lastPathComponent)
@@ -166,12 +210,16 @@ final class ToolbarButtonManager {
             return .failure("复制按钮模板失败：\(error.localizedDescription)")
         }
 
-        if let message = configure(app: stagedApp, plugin: plugin, isDark: isDark) {
+        let displayName = usesPluginIDName(destination, pluginID: plugin.id) ? plugin.id : (plugin.metadata.title ?? plugin.id)
+        if let message = configure(app: stagedApp, plugin: plugin, displayName: displayName, isDark: isDark) {
             return .failure(message)
         }
 
         do {
-            if fileManager.fileExists(atPath: destination.path) {
+            if existing != nil {
+                guard buttons(in: parent).contains(where: { $0.url.path == destination.path && $0.pluginID == plugin.id }) else {
+                    return .failure("原有按钮已移动或被替换，请刷新后重试")
+                }
                 // 原地替换：路径不变，已拖到工具栏的按钮继续有效
                 _ = try fileManager.replaceItemAt(destination, withItemAt: stagedApp)
             } else {
@@ -185,19 +233,18 @@ final class ToolbarButtonManager {
         NSWorkspace.shared.noteFileSystemChanged(destination.path)
         LSRegisterURL(destination as CFURL, true)
 
-        return .success(destination)
+        return .success(destination, created: existing == nil)
     }
 
     /// 改写 Info.plist、写入图标并重签名；失败时返回原因
-    private func configure(app: URL, plugin: PluginService.InstalledPlugin, isDark: Bool) -> String? {
+    private func configure(app: URL, plugin: PluginService.InstalledPlugin, displayName: String, isDark: Bool) -> String? {
         let plistURL = app.appendingPathComponent("Contents/Info.plist")
         guard let info = NSMutableDictionary(contentsOf: plistURL) else { return "读取按钮模板 Info.plist 失败" }
 
         let hostID = Bundle.main.bundleIdentifier ?? ""
-        let title = plugin.metadata.title ?? plugin.id
         info["CFBundleIdentifier"] = "\(hostID).toolbar.\(Self.bundleIDComponent(plugin.id))"
-        info["CFBundleName"] = title
-        info["CFBundleDisplayName"] = title
+        info["CFBundleName"] = displayName
+        info["CFBundleDisplayName"] = displayName
         info["CFBundleIconFile"] = Self.iconName
         info.removeObject(forKey: "CFBundleIconName")
         info["FWHostBundleID"] = hostID
@@ -244,20 +291,31 @@ final class ToolbarButtonManager {
         return nil
     }
 
-    /// 按钮文件名：插件标题，去掉文件名里不能用的字符；与其它按钮重名时附上插件 id
-    private func appFileName(for plugin: PluginService.InstalledPlugin) -> String {
-        let raw = plugin.metadata.title ?? plugin.id
-        var name = raw
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .trimmingCharacters(in: .whitespaces)
-        if name.isEmpty || name.hasPrefix(".") { name = plugin.id }
+    private var appSuffix: String {
+        Bundle.main.bundleIdentifier?.contains(".dev.") == true ? ".dev.app" : ".app"
+    }
 
-        if FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(name).app").path) {
-            name = "\(name) (\(plugin.id))"
+    private func usesPluginIDName(_ url: URL, pluginID: String) -> Bool {
+        let filename = url.lastPathComponent
+        guard filename.hasSuffix(appSuffix) else { return false }
+        let stem = filename.dropLast(appSuffix.count)
+        if stem == pluginID { return true }
+        let prefix = "\(pluginID) ("
+        guard stem.hasPrefix(prefix), stem.hasSuffix(")") else { return false }
+        return Int(stem.dropFirst(prefix.count).dropLast()).map { $0 >= 2 } ?? false
+    }
+
+    /// 以插件 ID 命名。遇到其他文件占用同名路径时追加编号。
+    private func appFileName(for plugin: PluginService.InstalledPlugin) -> String {
+        let name = plugin.id
+        var candidate = "\(name)\(appSuffix)"
+        var collision = 1
+        while FileManager.default.fileExists(atPath: directory.appendingPathComponent(candidate).path) {
+            collision += 1
+            candidate = "\(name) (\(collision))\(appSuffix)"
         }
 
-        return "\(name).app"
+        return candidate
     }
 
     /// 生成时的签名：任一项变化（含宿主版本，即启动器模板可能更新）都需重新生成

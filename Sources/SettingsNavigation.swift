@@ -36,11 +36,13 @@ enum SettingsPage: String, CaseIterable {
 enum SettingsRoute: Equatable {
     case page(SettingsPage)
     case pluginDetail(String)
+    case diagnosticReports
 
     var rootPage: SettingsPage {
         switch self {
         case .page(let page): return page
         case .pluginDetail: return .plugins
+        case .diagnosticReports: return .help
         }
     }
 }

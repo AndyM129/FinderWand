@@ -10,14 +10,98 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         addCard(title: "开机自动运行", subtitle: "登录 Mac 后自动启动 FinderWand，保持 Finder 右键菜单可用。", control: configureLoginSwitch())
         addSection("终端")
         addCard(title: "默认终端", subtitle: "插件未指定终端时，FinderWand 会在这里选择的终端中运行命令。", control: configureTerminalPopup())
-        let pluginsDirectory = AppInfo.pluginDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        let settings = AppSettings.shared
         addSection("插件")
-        addCard(title: "插件目录", subtitle: "\(pluginsDirectory) · 修改后重启生效",
-                control: buttons([("选择目录…", #selector(choosePluginDirectory)),
-                                  ("在 Finder 中显示", #selector(openPluginDirectory)),
-                                  ("恢复默认", #selector(restorePluginDirectory))]))
-        addCard(title: "工具栏 App 目录", subtitle: ToolbarButtonManager.shared.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                control: button("在 Finder 中显示", action: #selector(openToolbarDirectory)))
+        addDirectoryRow(title: "插件目录", description: "FinderWand 从此目录加载插件。更改后重启生效，已有插件留在原处。",
+                        effective: AppInfo.pluginDirectory, pending: settings.pluginsDirectory,
+                        open: #selector(openPluginDirectory), choose: #selector(choosePluginDirectory),
+                        restore: #selector(restorePluginDirectory))
+        addDirectoryRow(title: "工具栏 App 目录", description: "新生成的 Finder 工具栏 App 存放在这里。更改后重启生效，已有按钮留在原处。",
+                        effective: ToolbarButtonManager.shared.directory, pending: settings.toolbarDirectory,
+                        open: #selector(openToolbarDirectory), choose: #selector(chooseToolbarDirectory),
+                        restore: #selector(restoreToolbarDirectory))
+    }
+
+    private func addDirectoryRow(title: String, description: String, effective: URL, pending: URL,
+                                 open: Selector, choose: Selector, restore: Selector) {
+        let heading = SettingsLabel(title)
+        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        heading.textColor = SettingsTheme.primaryText
+
+        let explanation = NSTextField(wrappingLabelWithString: description)
+        explanation.font = .systemFont(ofSize: 13)
+        explanation.textColor = SettingsTheme.secondaryText
+        explanation.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let current = (effective.path as NSString).abbreviatingWithTildeInPath
+        let field = NSTextField(labelWithString: current)
+        field.isSelectable = true
+        field.lineBreakMode = .byTruncatingMiddle
+        field.toolTip = effective.path
+        field.setAccessibilityLabel("当前生效的\(title)")
+        field.font = .systemFont(ofSize: 13)
+        field.textColor = SettingsTheme.primaryText
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.translatesAutoresizingMaskIntoConstraints = false
+
+        let reveal = symbolButton("folder", label: "在 Finder 中打开\(title)", action: open)
+        let fieldBox = NSView()
+        fieldBox.wantsLayer = true
+        fieldBox.layer?.cornerRadius = 7
+        fieldBox.layer?.backgroundColor = SettingsTheme.divider.cgColor
+        fieldBox.addSubview(field)
+        fieldBox.addSubview(reveal)
+        NSLayoutConstraint.activate([
+            fieldBox.heightAnchor.constraint(equalToConstant: 32),
+            field.leadingAnchor.constraint(equalTo: fieldBox.leadingAnchor, constant: 10),
+            field.centerYAnchor.constraint(equalTo: fieldBox.centerYAnchor),
+            field.trailingAnchor.constraint(equalTo: reveal.leadingAnchor, constant: -4),
+            reveal.trailingAnchor.constraint(equalTo: fieldBox.trailingAnchor, constant: -4),
+            reveal.centerYAnchor.constraint(equalTo: fieldBox.centerYAnchor)
+        ])
+
+        let controls = NSView()
+        let change = button("修改目录…", action: choose)
+        let reset = button("恢复默认", action: restore)
+        for button in [change, reset] {
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        for control in [fieldBox, change, reset] {
+            control.translatesAutoresizingMaskIntoConstraints = false
+            controls.addSubview(control)
+        }
+        NSLayoutConstraint.activate([
+            fieldBox.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
+            fieldBox.topAnchor.constraint(equalTo: controls.topAnchor),
+            fieldBox.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
+            change.leadingAnchor.constraint(equalTo: fieldBox.trailingAnchor, constant: 8),
+            change.centerYAnchor.constraint(equalTo: controls.centerYAnchor),
+            reset.leadingAnchor.constraint(equalTo: change.trailingAnchor, constant: 8),
+            reset.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
+            reset.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
+        ])
+
+        let row = NSStackView(views: [heading, explanation, controls])
+        row.orientation = .vertical
+        row.alignment = .leading
+        row.spacing = 5
+        row.edgeInsets = NSEdgeInsets(top: 16, left: 22, bottom: 16, right: 22)
+        row.setCustomSpacing(10, after: explanation)
+        addRow(row)
+        controls.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -44).isActive = true
+        explanation.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
+
+        if effective.path != pending.path {
+            let next = (pending.path as NSString).abbreviatingWithTildeInPath
+            let status = SettingsLabel("重启后生效：\(next)")
+            status.font = .systemFont(ofSize: 12)
+            status.textColor = SettingsTheme.secondaryText
+            status.lineBreakMode = .byTruncatingMiddle
+            status.toolTip = pending.path
+            status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            row.addArrangedSubview(status)
+        }
     }
 
     private func configureLoginSwitch() -> NSSwitch {
@@ -29,7 +113,9 @@ final class GeneralSettingsViewController: SettingsPageViewController {
     }
 
     private func configureTerminalPopup() -> NSPopUpButton {
-        let preferredID = TerminalDriverRegistry.preferred.id
+        terminalPopup.removeAllItems()
+        terminalPopup.menu?.autoenablesItems = false
+        let preferredID = TerminalDriverRegistry.resolve(.followSetting)?.id
         for driver in TerminalDriverRegistry.all {
             terminalPopup.addItem(withTitle: driver.displayName + (driver.isInstalled ? "" : "（未安装）"))
             guard let item = terminalPopup.lastItem else { continue }
@@ -65,44 +151,82 @@ final class GeneralSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func selectTerminal(_ sender: NSPopUpButton) {
-        guard let id = sender.selectedItem?.representedObject as? String else { return }
-        TerminalDriverRegistry.setPreferred(id: id)
+        guard let id = sender.selectedItem?.representedObject as? String,
+              TerminalDriverRegistry.driver(id: id)?.isInstalled == true else { return }
+        if !AppSettings.shared.setTerminalAppID(id) {
+            _ = configureTerminalPopup()
+            showFailure("无法保存默认终端", detail: "请检查设置文件是否可写。")
+        }
     }
 
     @objc private func openPluginDirectory() {
-        let directory = AppInfo.pluginDirectory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(directory)
+        openDirectory(AppInfo.pluginDirectory)
     }
 
     @objc private func choosePluginDirectory() {
+        guard let url = chooseDirectory(current: AppInfo.pluginDirectory, message: "选择插件目录。重启后生效，现有插件保留在原处。") else { return }
+        saveDirectory("插件目录") { AppSettings.shared.setPluginsDirectory(url.path) }
+    }
+
+    @objc private func chooseToolbarDirectory() {
+        guard let url = chooseDirectory(current: ToolbarButtonManager.shared.directory, message: "选择新工具栏 App 的生成目录。重启后生效，已有按钮保留在原处。") else { return }
+        saveDirectory("工具栏 App 目录") { AppSettings.shared.setToolbarDirectory(url) }
+    }
+
+    private func chooseDirectory(current: URL, message: String) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "选择"
-        panel.message = "选择 FinderWand 插件目录。现有插件文件不会被迁移。"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        saveDirectory(url.path)
+        panel.message = message
+        panel.directoryURL = current
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        let manager = FileManager.default
+        guard manager.isReadableFile(atPath: url.path), manager.isWritableFile(atPath: url.path) else {
+            showFailure("无法使用此目录", detail: "请选择可读写的目录。")
+            return nil
+        }
+        return url
     }
 
     @objc private func restorePluginDirectory() {
-        saveDirectory(AppSettings.defaultPluginsDirectoryValue)
+        saveDirectory("插件目录") { AppSettings.shared.setPluginsDirectory(AppSettings.defaultPluginsDirectoryValue) }
+    }
+
+    @objc private func restoreToolbarDirectory() {
+        saveDirectory("工具栏 App 目录") { AppSettings.shared.setToolbarDirectory(nil) }
     }
 
     @objc private func openToolbarDirectory() {
-        let directory = ToolbarButtonManager.shared.directory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(directory)
+        openDirectory(ToolbarButtonManager.shared.directory)
     }
 
-    private func saveDirectory(_ path: String) {
-        guard AppSettings.shared.setPluginsDirectory(path) else {
-            NSSound.beep()
+    private func openDirectory(_ directory: URL) {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if !NSWorkspace.shared.open(directory) {
+                showFailure("无法在 Finder 中打开目录", detail: directory.path)
+            }
+        } catch {
+            showFailure("无法访问目录", detail: error.localizedDescription)
+        }
+    }
+
+    private func saveDirectory(_ title: String, save: () -> Bool) {
+        guard save() else {
+            showFailure("无法保存\(title)", detail: "请检查设置文件是否可写。")
             return
         }
         rebuild()
-        UserNotifier.notify(title: "FinderWand", body: "插件目录已保存，重启 FinderWand 后生效")
+    }
+
+    private func showFailure(_ title: String, detail: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.runModal()
     }
 }

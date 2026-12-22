@@ -308,6 +308,9 @@ final class UpdateInstaller {
         exec >>"$LOG" 2>&1
         echo "[$(date '+%F %T')] 开始替换 $TARGET"
         for i in {1..100}; do kill -0 "$PID" 2>/dev/null || break; sleep 0.1; done
+        if kill -0 "$PID" 2>/dev/null; then
+          echo "旧进程仍在运行，取消替换"; rm -rf "$STAGED"; exit 1
+        fi
         BACKUP="${TARGET%.app}.old-$$.app"
         if ! mv "$TARGET" "$BACKUP"; then
           echo "移走旧版本失败，放弃更新"; rm -rf "$STAGED"; open "$TARGET"; exit 1

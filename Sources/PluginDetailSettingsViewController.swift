@@ -27,6 +27,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     private var saveButton: NSButton?
     private var revertButton: NSButton?
     private var editButton: NSButton?
+    private var markdownPreview: AutoHeightTextView?
 
     private var folder: URL { plugin.entryURL.deletingLastPathComponent() }
 
@@ -34,9 +35,18 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         self.plugin = plugin
         self.actions = actions
         super.init(nibName: nil, bundle: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshOverview),
+                                               name: MenuBarController.pluginsDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func refreshOverview() {
+        guard isViewLoaded, tab == .overview else { return }
+        rebuild()
+    }
 
     // MARK: - 页头
 
@@ -100,6 +110,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         editorStatus = nil
         saveButton = nil
         revertButton = nil
+        markdownPreview = nil
         content.spacing = 0
         addStretched(summary())
         content.setCustomSpacing(Self.summaryToTabs, after: content.arrangedSubviews.last!)
@@ -116,6 +127,8 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     override func canLeavePage() -> Bool {
         discardOrSaveIfNeeded()
     }
+
+    override var hasUnsavedChanges: Bool { isDirty }
 
     #if DEBUG
     /// 调试自检：依次切换每个标签页，汇报摘要→标签栏、标签栏→内容的实际间距，以及键值行高度
@@ -245,12 +258,19 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             save.translatesAutoresizingMaskIntoConstraints = false
             saveButton = save
             [status, revert, save].forEach(bar.addSubview)
+            let format = tab == .script ? button("格式化…", action: #selector(formatScript)) : nil
+            if let format {
+                format.translatesAutoresizingMaskIntoConstraints = false
+                bar.addSubview(format)
+                constraints += [format.trailingAnchor.constraint(equalTo: revert.leadingAnchor, constant: -8),
+                                format.centerYAnchor.constraint(equalTo: bar.centerYAnchor)]
+            }
             constraints += [
                 save.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
                 save.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
                 revert.trailingAnchor.constraint(equalTo: save.leadingAnchor, constant: -8),
                 revert.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-                status.trailingAnchor.constraint(equalTo: revert.leadingAnchor, constant: -12),
+                status.trailingAnchor.constraint(equalTo: (format ?? revert).leadingAnchor, constant: -12),
                 status.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
                 status.leadingAnchor.constraint(greaterThanOrEqualTo: selector.trailingAnchor, constant: 12)
             ]
@@ -270,52 +290,52 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         for entry in entries {
             addMetadataRow(key: entry.key, value: entry.value)
         }
-        if plugin.metadata.entries.contains(.toolbar) {
-            let hasButton = ToolbarButtonManager.shared.button(for: plugin.id) != nil
+        let metadata = PluginMetadataStore.metadata(forEntry: plugin.entryURL)
+        let hasButton = ToolbarButtonManager.shared.button(for: plugin.id) != nil
+        if metadata.entries.contains(.toolbar) || hasButton {
+            let blocked = metadata.schemaRejection(pluginID: plugin.id)
+                ?? (!metadata.enabled ? "插件已停用" : nil)
+                ?? (!metadata.entries.contains(.toolbar) ? "插件未声明工具栏入口" : nil)
+            var controls: [(String, Selector)] = []
+            if blocked == nil { controls.append((hasButton ? "重新生成" : "生成按钮", #selector(generateToolbar))) }
+            if hasButton {
+                controls += [("在 Finder 中显示", #selector(revealToolbar)), ("移除", #selector(removeToolbar))]
+            }
             addSection("Finder 工具栏")
-            addCard(title: hasButton ? "按钮已生成" : "尚未生成按钮",
-                    subtitle: hasButton ? "按住 ⌘ 可把按钮拖入或拖出 Finder 工具栏。" : "生成后按住 ⌘ 把按钮拖到 Finder 工具栏。",
-                    control: buttons(hasButton
-                        ? [("重新生成", #selector(generateToolbar)), ("移除", #selector(removeToolbar))]
-                        : [("生成按钮", #selector(generateToolbar))]))
+            let toolbarControls = controls.isEmpty ? nil : buttons(controls)
+            if let toolbarControls {
+                toolbarControls.widthAnchor.constraint(equalToConstant: toolbarControls.fittingSize.width).isActive = true
+            }
+            addCard(title: blocked ?? (hasButton ? "按钮已生成" : "尚未生成按钮"),
+                    subtitle: "⌘ 拖入或拖出工具栏，⌥ 点击显示完整菜单。",
+                    control: toolbarControls, subtitleLines: 2,
+                    controlSpacing: 14, fillsCopyWidth: true)
         }
     }
 
     /// 一行「键 值」。所有行左对齐到同一列、同一基线；行高由内容决定，不会被父视图拉伸。
     /// 数组值显示为 `#a #b` 文本，过长时换行。
     private func addMetadataRow(key: String, value: String) {
-        let valueView: NSView
+        let displayValue: String
         if let items = PluginMetadataStore.arrayItems(value), !items.isEmpty {
             let isTags = key == "tags"
-            let label = SettingsLabel(items.map { isTags ? "#\($0)" : $0 }.joined(separator: isTags ? "  " : ", "))
-            label.font = .systemFont(ofSize: 13)
-            label.textColor = SettingsTheme.primaryText
-            label.usesSingleLineMode = false
-            label.maximumNumberOfLines = 0
-            label.lineBreakMode = .byWordWrapping
-            label.cell?.wraps = true
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            valueView = label
-        } else if let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            let link = NSButton(title: value, target: self, action: #selector(openLink(_:)))
-            link.isBordered = false
-            link.bezelStyle = .inline
-            link.contentTintColor = .linkColor
-            link.font = .systemFont(ofSize: 13)
-            link.alignment = .left
-            link.imagePosition = .noImage
-            link.lineBreakMode = .byTruncatingMiddle
-            link.toolTip = value
-            link.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            valueView = link
+            displayValue = items.map { isTags ? "#\($0)" : $0 }.joined(separator: isTags ? "  " : ", ")
         } else {
-            let label = SettingsLabel(value.isEmpty ? "—" : value)
-            label.font = .systemFont(ofSize: 13)
-            label.textColor = SettingsTheme.primaryText
-            label.lineBreakMode = .byTruncatingTail
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            valueView = label
+            displayValue = value.isEmpty ? "—" : value
         }
+        let url = URL(string: value).flatMap { url in
+            ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil ? url : nil
+        }
+        let valueView = SettingsLabel(displayValue)
+        valueView.font = .systemFont(ofSize: 13)
+        valueView.textColor = url == nil ? SettingsTheme.primaryText : .linkColor
+        valueView.usesSingleLineMode = false
+        valueView.maximumNumberOfLines = 0
+        valueView.lineBreakMode = url == nil ? .byWordWrapping : .byCharWrapping
+        valueView.cell?.wraps = true
+        valueView.cell?.isScrollable = false
+        valueView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        valueView.setContentCompressionResistancePriority(.required, for: .vertical)
 
         let keyLabel = SettingsLabel(key)
         keyLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -332,11 +352,27 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             keyLabel.widthAnchor.constraint(equalToConstant: 120),
             keyLabel.firstBaselineAnchor.constraint(equalTo: valueView.firstBaselineAnchor),
             valueView.leadingAnchor.constraint(equalTo: keyLabel.trailingAnchor, constant: 12),
-            valueView.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor, constant: -22),
+            valueView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -22),
             valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: 11),
             valueView.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -11),
             row.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
         ])
+        if let url {
+            let link = NSButton(title: "", target: self, action: #selector(openLink(_:)))
+            link.isTransparent = true
+            link.identifier = NSUserInterfaceItemIdentifier(url.absoluteString)
+            link.toolTip = value
+            link.setAccessibilityLabel(value)
+            valueView.setAccessibilityElement(false)
+            link.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(link)
+            NSLayoutConstraint.activate([
+                link.leadingAnchor.constraint(equalTo: valueView.leadingAnchor),
+                link.trailingAnchor.constraint(equalTo: valueView.trailingAnchor),
+                link.topAnchor.constraint(equalTo: valueView.topAnchor),
+                link.bottomAnchor.constraint(equalTo: valueView.bottomAnchor)
+            ])
+        }
         // 行高完全由内容决定；拉伸优先级拉满，父视图有多余空间时不会分给某一行
         row.setContentHuggingPriority(.required, for: .vertical)
         valueView.setContentHuggingPriority(.required, for: .vertical)
@@ -348,11 +384,21 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     private func addDocument(fileName: String, isScript: Bool) {
         let url = folder.appendingPathComponent(fileName)
         let exists = FileManager.default.fileExists(atPath: url.path)
-        if !isEditing {
-            guard exists, let text = try? String(contentsOf: url, encoding: .utf8) else {
+        let text: String
+        if exists {
+            do { text = try String(contentsOf: url, encoding: .utf8) }
+            catch {
+                addCard(title: "无法读取 \(fileName)", subtitle: error.localizedDescription, subtitleLines: 2)
+                return
+            }
+        } else {
+            guard isEditing else {
                 addCard(title: "暂无 \(fileName)", subtitle: "点击右上角的编辑按钮可创建该文件。")
                 return
             }
+            text = ""
+        }
+        if !isEditing {
             let attributed = isScript
                 ? ShellHighlighter.highlight(text, font: .monospacedSystemFont(ofSize: 12, weight: .regular),
                                              baseColor: SettingsTheme.primaryText)
@@ -361,9 +407,17 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             return
         }
 
-        savedText = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        savedText = text
         savedModificationDate = modificationDate(for: url)
         addStretched(textPanel(attributed: monospaced(savedText), editable: true))
+        if isScript {
+            highlightScriptEditor()
+        } else {
+            addSection("实时预览")
+            let panel = textPanel(attributed: MarkdownRenderer.render(text), editable: false)
+            markdownPreview = panel.subviews.first as? AutoHeightTextView
+            addStretched(panel)
+        }
         updateEditorState()
     }
 
@@ -458,7 +512,11 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         alert.addButton(withTitle: "取消")
         switch alert.runModal() {
         case .alertFirstButtonReturn: return save()
-        case .alertSecondButtonReturn: return true
+        case .alertSecondButtonReturn:
+            editor?.string = savedText
+            if tab == .script { highlightScriptEditor() }
+            updateEditorState()
+            return true
         default: return false
         }
     }
@@ -506,10 +564,96 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     }
 
     func textDidChange(_ notification: Notification) {
+        if tab == .script { highlightScriptEditor() }
+        if let editor, !editor.hasMarkedText(), let markdownPreview {
+            markdownPreview.textStorage?.setAttributedString(MarkdownRenderer.render(editor.string))
+            markdownPreview.invalidateIntrinsicContentSize()
+            view.needsLayout = true
+        }
         updateEditorState()
     }
 
+    private func highlightScriptEditor() {
+        guard let editor, !editor.hasMarkedText(), let storage = editor.textStorage else { return }
+        let highlighted = ShellHighlighter.highlight(editor.string,
+            font: .monospacedSystemFont(ofSize: 12, weight: .regular), baseColor: SettingsTheme.primaryText)
+        let range = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        highlighted.enumerateAttributes(in: range) { attributes, range, _ in
+            storage.setAttributes(attributes, range: range)
+        }
+        storage.endEditing()
+    }
+
     // MARK: - 动作
+
+    @objc private func formatScript() {
+        guard let editor, let window = view.window else { return }
+        let candidates = ["/opt/homebrew/bin/shfmt", "/usr/local/bin/shfmt", "/opt/local/bin/shfmt"]
+        guard let tool = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
+            showFormatError("请先安装 shfmt（例如 brew install shfmt）。", in: window)
+            return
+        }
+        let original = editor.string
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak editor] in
+            let result = Result { try Self.formattedShell(original, using: tool) }
+            DispatchQueue.main.async {
+                guard let self, let editor, self.editor === editor, editor.string == original,
+                      let window = self.view.window else { return }
+                switch result {
+                case .success(let formatted):
+                    guard formatted != original else { return }
+                    let range = NSRange(original.startIndex..., in: original)
+                    if editor.shouldChangeText(in: range, replacementString: formatted) {
+                        editor.replaceCharacters(in: range, with: formatted)
+                        editor.didChangeText()
+                    }
+                case .failure(let error): self.showFormatError(error.localizedDescription, in: window)
+                }
+            }
+        }
+    }
+
+    private func showFormatError(_ detail: String, in window: NSWindow) {
+        let alert = NSAlert()
+        alert.messageText = "无法格式化主脚本"
+        alert.informativeText = detail
+        alert.beginSheetModal(for: window)
+    }
+
+    private static func formattedShell(_ source: String, using tool: String) throws -> String {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("main.sh")
+        let errorFile = directory.appendingPathComponent("stderr")
+        try source.write(to: file, atomically: true, encoding: .utf8)
+        try Data().write(to: errorFile)
+        let errors = try FileHandle(forWritingTo: errorFile)
+        defer { try? errors.close() }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = ["-ln", "bash", "-w", file.path]
+        process.standardError = errors
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let detail = (try? String(contentsOf: errorFile, encoding: .utf8)) ?? ""
+            throw NSError(domain: "FinderWand.ScriptFormatter", code: Int(process.terminationStatus),
+                          userInfo: [NSLocalizedDescriptionKey: detail.isEmpty ? "shfmt 无法解析该脚本。" : detail])
+        }
+        var formatted = try String(contentsOf: file, encoding: .utf8)
+        let metadata = #"(?m)^[ \t]*#[ \t]*---[ \t]*\r?$[\s\S]*?^[ \t]*#[ \t]*---[ \t]*\r?$"#
+        if let originalMetadata = source.range(of: metadata, options: .regularExpression) {
+            guard let formattedMetadata = formatted.range(of: metadata, options: .regularExpression) else {
+                throw NSError(domain: "FinderWand.ScriptFormatter", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "格式化结果缺少插件元信息块。"])
+            }
+            formatted.replaceSubrange(formattedMetadata, with: source[originalMetadata])
+        }
+        return formatted
+    }
 
     @objc private func selectTab(_ sender: NSSegmentedControl) {
         guard let next = Tab(rawValue: sender.selectedSegment), next != tab else { return }
@@ -555,7 +699,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     }
 
     @objc private func openLink(_ sender: NSButton) {
-        guard let url = URL(string: sender.title) else { return }
+        guard let address = sender.identifier?.rawValue, let url = URL(string: address) else { return }
         NSWorkspace.shared.open(url)
     }
 
@@ -564,7 +708,6 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         if succeeded {
             sender.toolTip = sender.state == .on ? "已启用，点击停用" : "已停用，点击启用"
             NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
-            if tab == .overview { rebuild() }
         } else {
             sender.state = sender.state == .on ? .off : .on
             NSSound.beep()
@@ -573,7 +716,14 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
 
     @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
     @objc private func exportZip() { actions.exportPlugin(folder) }
-    @objc private func generateToolbar() { actions.generateToolbarButton(plugin) }
+    @objc private func generateToolbar() {
+        guard let current = PluginService.shared.installedPlugins().first(where: { $0.entryURL == plugin.entryURL }) else { return }
+        actions.generateToolbarButton(current)
+    }
+    @objc private func revealToolbar() {
+        guard let button = ToolbarButtonManager.shared.button(for: plugin.id) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([button.url])
+    }
     @objc private func removeToolbar() { actions.removeToolbarButton(plugin) }
     @objc private func uninstall() { actions.uninstallPlugin(folder) }
 }

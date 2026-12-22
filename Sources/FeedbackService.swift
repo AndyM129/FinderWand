@@ -1,7 +1,7 @@
 import AppKit
 
 /// 意见与问题反馈：通过系统邮件客户端发送，问题反馈附带本机的崩溃与卡顿记录压缩包。
-/// 「已反馈」以压缩时的最新记录时间为界，记录在 UserDefaults 中；邮件是否真正发出无法回读，按调起邮件客户端为准。
+/// 系统邮件服务只能请求打开草稿，无法确认邮件已发送。
 enum FeedbackService {
     /// 反馈收件地址（与发布签名证书同一账号）
     static let address = "andy_m129@163.com"
@@ -31,7 +31,7 @@ enum FeedbackService {
         .sorted { $0.date > $1.date }
     }
 
-    /// 尚未随问题反馈发出的记录
+    /// 兼容此前记录的反馈时间。打开新草稿不推进该标记。
     static func unreportedReports() -> [Report] {
         let until = UserDefaults.standard.object(forKey: reportedUntilKey) as? Date ?? .distantPast
         return reports().filter { $0.date > until }
@@ -51,11 +51,15 @@ enum FeedbackService {
             attachments.append(archive)
             note = "已附带 \(pending.count) 条未反馈的崩溃与卡顿记录。"
         }
-        guard compose(subject: "FinderWand 问题反馈", body: template(kind: "问题反馈", attachmentNote: note),
-                      attachments: attachments) else { return }
-        if let latest = pending.first?.date {
-            UserDefaults.standard.set(latest, forKey: reportedUntilKey)
+        if let archive = attachments.first {
+            if compose(subject: "FinderWand 问题反馈", body: template(kind: "问题反馈", attachmentNote: note),
+                       attachments: attachments) { return }
+            NSWorkspace.shared.activateFileViewerSelecting([archive])
+            note = "请从 Finder 手动附加诊断记录压缩包。"
+        } else if !pending.isEmpty {
+            note = "本次未能生成诊断记录压缩包。"
         }
+        compose(subject: "FinderWand 问题反馈", body: template(kind: "问题反馈", attachmentNote: note), attachments: [])
     }
 
     private static func template(kind: String, attachmentNote: String?) -> String {
@@ -89,6 +93,7 @@ enum FeedbackService {
                 return true
             }
         }
+        guard attachments.isEmpty else { return false }
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = address

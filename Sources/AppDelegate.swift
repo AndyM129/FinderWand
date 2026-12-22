@@ -20,15 +20,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         removeToolbarButton: { [weak self] plugin in self?.menuBarController?.removeToolbarButton(plugin: plugin) }
     ))
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        settingsWindowController.canLeaveCurrentPage() ? .terminateNow : .terminateCancel
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        menuBarController = MenuBarController { [weak self] in
+        ToolbarButtonManager.shared.start()
+        menuBarController = MenuBarController(openSettings: { [weak self] in
             self?.settingsWindowController.showSettings()
-        }
+        }, openInstalledPlugin: { [weak self] id in
+            self?.settingsWindowController.showInstalledPlugin(id: id)
+        }, canInstallUpdateAutomatically: { [weak self] in
+            self?.settingsWindowController.hasUnsavedChanges == false
+        }, canInstallUpdate: { [weak self] in
+            self?.settingsWindowController.canLeaveCurrentPage() == true
+        })
         // 监听 Finder Sync 扩展的菜单构建与动作请求
         PluginService.shared.start()
-        // 监听 Finder 工具栏按钮的点击，并同步已生成的按钮（清理失效按钮、按明暗模式重绘图标）
+        // 监听 Finder 工具栏按钮的点击
         ToolbarActionHandler.shared.start()
-        ToolbarButtonManager.shared.start()
         // 配置系统通知（设置代理 + 申请权限），确保前台也能弹出横幅
         UserNotifier.shared.configure()
         ToolbarOptionInterceptor.shared.start()
@@ -40,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateChecker.shared.startAutomaticChecks()
 
         #if DEBUG
+        if UserDefaults.standard.bool(forKey: "FWDebugShowSettingsOnLaunch") {
+            settingsWindowController.showSettings()
+        }
         // 调试：启动参数 `-FWDebugCheckUpdateOnLaunch YES` 时启动后直接检查更新，便于验证「软件更新」窗口
         if UserDefaults.standard.bool(forKey: "FWDebugCheckUpdateOnLaunch") {
             menuBarController?.checkForUpdates()

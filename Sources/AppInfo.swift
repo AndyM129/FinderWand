@@ -23,7 +23,7 @@ enum AppInfo {
 
     /// 插件目录：由 `settings.json` 的 `pluginsDirectory` 决定，缺省为 `~/.config/FinderWandPlugins`
     static var pluginDirectory: URL {
-        AppSettings.shared.pluginsDirectory
+        AppSettings.shared.effectivePluginsDirectory
     }
 
     /// 运行日志：固定在 App 配置目录的 `logs/`，不随插件目录设置漂移
