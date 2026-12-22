@@ -162,7 +162,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.onSelect = { [weak self] page in self?.show(route: .page(page), recordHistory: true) }
         detailContainer.translatesAutoresizingMaskIntoConstraints = false
-        pageTitle.font = .systemFont(ofSize: 28, weight: .bold)
+        pageTitle.font = SettingsTypography.pageTitle
         pageTitle.textColor = SettingsTheme.primaryText
         pageTitle.lineBreakMode = .byTruncatingTail
         pageTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -379,7 +379,7 @@ private final class SettingsSidebarItem: NSControl {
         icon.image = NSImage(systemSymbolName: page.symbolName, accessibilityDescription: page.title)
         icon.symbolConfiguration = .init(pointSize: 16, weight: .medium)
         icon.translatesAutoresizingMaskIntoConstraints = false
-        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.font = SettingsTypography.rowTitle
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(icon)
         addSubview(label)
@@ -423,7 +423,7 @@ private final class SettingsSidebarItem: NSControl {
         let background = isSelected ? SettingsTheme.sidebarSelection : (isHovered ? SettingsTheme.sidebarHover : .clear)
         layer?.backgroundColor = background.cgColor
         let color = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
-        label.textColor = color
+        label.textColor = SettingsTheme.primaryText
         icon.contentTintColor = color
         setAccessibilitySelected(isSelected)
     }
@@ -488,11 +488,11 @@ private final class SettingsSidebarView: NSView {
         icon.layer?.masksToBounds = true
         icon.translatesAutoresizingMaskIntoConstraints = false
         let name = SettingsLabel("FinderWand")
-        name.font = .systemFont(ofSize: 21, weight: .bold)
+        name.font = SettingsTypography.brandTitle
         name.textColor = SettingsTheme.primaryText
         let subtitle = SettingsLabel("访达魔杖・自由扩展与增强")
-        subtitle.font = .systemFont(ofSize: 12, weight: .medium)
-        subtitle.textColor = SettingsTheme.secondaryText
+        subtitle.font = SettingsTypography.caption
+        subtitle.textColor = SettingsTheme.descriptionText
         let identity = NSStackView(views: [name, subtitle])
         identity.orientation = .vertical
         identity.alignment = .leading
@@ -516,8 +516,8 @@ private final class SettingsSidebarView: NSView {
             items.append(item)
         }
         let version = SettingsLabel(AppInfo.displayVersion)
-        version.font = .systemFont(ofSize: 11, weight: .medium)
-        version.textColor = SettingsTheme.secondaryText
+        version.font = SettingsTypography.metadata
+        version.textColor = SettingsTheme.descriptionText
         version.translatesAutoresizingMaskIntoConstraints = false
         addSubview(brand)
         addSubview(navigation)
@@ -538,22 +538,40 @@ private final class SettingsSidebarView: NSView {
 }
 
 enum SettingsTheme {
-    static let sidebarBackground = NSColor(calibratedRed: 0.108, green: 0.108, blue: 0.122, alpha: 1)
-    static let mainBackground = NSColor(calibratedRed: 0.061, green: 0.061, blue: 0.070, alpha: 1)
-    static let cardBackground = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 1)
-    static let sidebarSelection = NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.084, alpha: 1)
-    static let sidebarHover = NSColor(calibratedWhite: 1, alpha: 0.055)
+    static let sidebarBackground = NSColor(srgbRed: 0.147, green: 0.147, blue: 0.160, alpha: 1)
+    static let mainBackground = NSColor(srgbRed: 0.094, green: 0.094, blue: 0.103, alpha: 1)
+    static let cardBackground = NSColor(srgbRed: 0.125, green: 0.125, blue: 0.135, alpha: 1)
+    static let sidebarSelection = NSColor(srgbRed: 0.118, green: 0.118, blue: 0.127, alpha: 1)
+    static let sidebarHover = NSColor(srgbRed: 0.130, green: 0.130, blue: 0.140, alpha: 1)
     static let divider = NSColor(calibratedWhite: 1, alpha: 0.045)
     static let primaryText = NSColor(calibratedWhite: 0.94, alpha: 1)
+    static let sectionText = NSColor(srgbRed: 0.69, green: 0.69, blue: 0.73, alpha: 1)
+    static let descriptionText = NSColor(srgbRed: 0.64, green: 0.64, blue: 0.68, alpha: 1)
     static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
     static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)
+    static let pluginMetadataText = NSColor(srgbRed: 0.54, green: 0.54, blue: 0.57, alpha: 1)
+}
+
+enum SettingsTypography {
+    static let pageTitle = NSFont.systemFont(ofSize: 27, weight: .bold)
+    static let brandTitle = NSFont.systemFont(ofSize: 22, weight: .bold)
+    static let sectionTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    static let rowTitle = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    static let description = NSFont.systemFont(ofSize: 12, weight: .regular)
+    static let caption = NSFont.systemFont(ofSize: 12)
+    static let metadata = NSFont.systemFont(ofSize: 11, weight: .medium)
 }
 
 enum SettingsLayout {
     static let headerFadeHeight: CGFloat = 40
     static let contentBottomInset: CGFloat = 34
     static let contentHorizontalInset: CGFloat = 34
-    static let listRowInset: CGFloat = 22
+    static let listRowInset: CGFloat = 18
+    static let listRowHeight: CGFloat = 70
+    static let symbolButtonSize: CGFloat = 28
+    static let listRowVerticalInset: CGFloat = 12
+    static let pathRowHeight: CGFloat = 112
+    static let pathFieldHeight: CGFloat = 32
 }
 
 /// 固定在页头下方的渐变遮罩。内容列表滚动进入此区域时仍可辨认但会逐步淡出。

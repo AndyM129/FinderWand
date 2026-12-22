@@ -95,8 +95,8 @@ class SettingsPageViewController: NSViewController {
     /// 分区标题为空时不加标题，只新建圆角容器，并且不插入额外的分区间距
     func addSection(_ title: String, accessory: NSView? = nil) {
         let label = SettingsLabel(title)
-        label.font = .systemFont(ofSize: 14, weight: .semibold)
-        label.textColor = SettingsTheme.secondaryText
+        label.font = SettingsTypography.sectionTitle
+        label.textColor = SettingsTheme.sectionText
         if !title.isEmpty {
             if !content.arrangedSubviews.isEmpty {
                 content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
@@ -138,9 +138,9 @@ class SettingsPageViewController: NSViewController {
 
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
-                 subtitleLines: Int = 1, subtitleLineSpacing: CGFloat = 0, controlSpacing: CGFloat = 24,
+                 controlSpacing: CGFloat = 16,
                  titleDetail: String? = nil, titleAccessory: NSView? = nil,
-                 fillsCopyWidth: Bool = false, icon: NSImageView? = nil,
+                 icon: NSImageView? = nil,
                  onClick: (() -> Void)? = nil) -> NSView {
         if currentGroup == nil { addSection("") }
         guard let group = currentGroup else { return NSView() }
@@ -149,16 +149,16 @@ class SettingsPageViewController: NSViewController {
         let card = SettingsCardView()
         card.onClick = onClick
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.heightAnchor.constraint(equalToConstant: subtitleLines > 1 ? 90 : 74).isActive = true
+        card.heightAnchor.constraint(equalToConstant: SettingsLayout.listRowHeight).isActive = true
 
         let titleLabel = SettingsLabel(title)
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.font = SettingsTypography.rowTitle
         titleLabel.textColor = SettingsTheme.primaryText
         var titleViews: [NSView] = [titleLabel]
         if let titleDetail, !titleDetail.isEmpty {
             let detailLabel = SettingsLabel(titleDetail)
-            detailLabel.font = .systemFont(ofSize: 11, weight: .medium)
-            detailLabel.textColor = SettingsTheme.secondaryText
+            detailLabel.font = SettingsTypography.metadata
+            detailLabel.textColor = SettingsTheme.pluginMetadataText
             detailLabel.lineBreakMode = .byTruncatingTail
             titleViews.append(detailLabel)
         }
@@ -175,26 +175,23 @@ class SettingsPageViewController: NSViewController {
             titleLine = titleLabel
         }
         let subtitleLabel = SettingsLabel(subtitle)
-        subtitleLabel.font = .systemFont(ofSize: 13)
-        subtitleLabel.textColor = SettingsTheme.secondaryText
-        subtitleLabel.usesSingleLineMode = subtitleLines == 1
-        subtitleLabel.maximumNumberOfLines = subtitleLines
-        subtitleLabel.lineBreakMode = subtitleLines == 1 ? .byTruncatingMiddle : .byWordWrapping
+        subtitleLabel.font = SettingsTypography.description
+        subtitleLabel.textColor = SettingsTheme.descriptionText
+        subtitleLabel.usesSingleLineMode = false
+        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.lineBreakMode = .byWordWrapping
         subtitleLabel.cell?.truncatesLastVisibleLine = true
-        if subtitleLines > 1 {
-            subtitleLabel.cell?.wraps = true
-            subtitleLabel.cell?.isScrollable = false
-        }
-        if subtitleLineSpacing > 0 {
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = subtitleLineSpacing
-            paragraph.lineBreakMode = .byWordWrapping
-            subtitleLabel.attributedStringValue = NSAttributedString(string: subtitle, attributes: [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: SettingsTheme.secondaryText,
-                .paragraphStyle: paragraph
-            ])
-        }
+        subtitleLabel.cell?.wraps = true
+        subtitleLabel.cell?.isScrollable = false
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 2
+        paragraph.lineBreakMode = .byWordWrapping
+        subtitleLabel.attributedStringValue = NSAttributedString(string: subtitle, attributes: [
+            .font: SettingsTypography.description,
+            .foregroundColor: SettingsTheme.descriptionText,
+            .paragraphStyle: paragraph
+        ])
 
         let copy = NSStackView(views: [titleLine, subtitleLabel])
         copy.orientation = .vertical
@@ -218,27 +215,19 @@ class SettingsPageViewController: NSViewController {
                 icon.heightAnchor.constraint(equalToConstant: 32)
             ]
         }
-        if !fillsCopyWidth {
-            constraints.append(subtitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 430))
-        } else {
-            constraints.append(subtitleLabel.widthAnchor.constraint(equalTo: copy.widthAnchor))
-        }
+        constraints.append(subtitleLabel.widthAnchor.constraint(equalTo: copy.widthAnchor))
         if let control {
             control.translatesAutoresizingMaskIntoConstraints = false
             control.setContentHuggingPriority(.required, for: .horizontal)
             control.setContentCompressionResistancePriority(.required, for: .horizontal)
             card.addSubview(control)
             constraints += [
-                fillsCopyWidth
-                    ? copy.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -controlSpacing)
-                    : copy.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -controlSpacing),
-                control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -22),
+                copy.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -controlSpacing),
+                control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -SettingsLayout.listRowInset),
                 control.centerYAnchor.constraint(equalTo: card.centerYAnchor)
             ]
         } else {
-            constraints.append(fillsCopyWidth
-                ? copy.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -22)
-                : copy.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -22))
+            constraints.append(copy.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -SettingsLayout.listRowInset))
         }
         NSLayoutConstraint.activate(constraints)
         group.addArrangedSubview(card)
@@ -264,8 +253,8 @@ class SettingsPageViewController: NSViewController {
         guard let group = currentGroup else { return }
         let footer = NSView()
         let label = SettingsLabel(text)
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = SettingsTheme.secondaryText
+        label.font = SettingsTypography.caption
+        label.textColor = SettingsTheme.descriptionText
         label.usesSingleLineMode = false
         label.maximumNumberOfLines = 0
         label.lineBreakMode = .byWordWrapping
@@ -294,8 +283,8 @@ class SettingsPageViewController: NSViewController {
         NSLayoutConstraint.activate([
             container.widthAnchor.constraint(equalTo: group.widthAnchor),
             container.heightAnchor.constraint(equalToConstant: 1),
-            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 22),
-            line.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -22),
+            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: SettingsLayout.listRowInset),
+            line.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -SettingsLayout.listRowInset),
             line.topAnchor.constraint(equalTo: container.topAnchor),
             line.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
@@ -319,21 +308,22 @@ class SettingsPageViewController: NSViewController {
         control.setAccessibilityLabel(label)
         control.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            control.widthAnchor.constraint(equalToConstant: 28),
-            control.heightAnchor.constraint(equalToConstant: 28)
+            control.widthAnchor.constraint(equalToConstant: SettingsLayout.symbolButtonSize),
+            control.heightAnchor.constraint(equalToConstant: SettingsLayout.symbolButtonSize)
         ])
         return control
     }
 
-    func buttons(_ items: [(String, Selector)]) -> NSStackView {
-        let controls = items.map { button($0.0, action: $0.1) }
-        for control in controls {
-            control.setContentHuggingPriority(.required, for: .horizontal)
-            control.setContentCompressionResistancePriority(.required, for: .horizontal)
-        }
+    func symbolButtons(_ items: [(symbol: String, label: String, action: Selector)]) -> NSStackView {
+        let controls = items.map { symbolButton($0.symbol, label: $0.label, action: $0.action) }
         let stack = NSStackView(views: controls)
         stack.orientation = .horizontal
-        stack.spacing = 8
+        stack.distribution = .fill
+        stack.spacing = 4
+        // 整组按图标与间距取宽，避免外层列表把空白分配给按钮组。
+        let width = CGFloat(controls.count) * SettingsLayout.symbolButtonSize
+            + CGFloat(max(0, controls.count - 1)) * stack.spacing
+        stack.widthAnchor.constraint(equalToConstant: width).isActive = true
         return stack
     }
 
@@ -404,7 +394,7 @@ private final class DottedAuthorButton: NSButton {
         let title = cell.titleRect(forBounds: bounds)
         let end = min(title.maxX, title.minX + attributedTitle.size().width)
         let y = isFlipped ? title.maxY - 0.5 : title.minY - 0.5
-        SettingsTheme.secondaryText.withAlphaComponent(0.34).setFill()
+        SettingsTheme.pluginMetadataText.withAlphaComponent(0.34).setFill()
         for x in stride(from: title.minX + 0.5, to: end, by: 2.8) {
             NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 1, height: 1)).fill()
         }
@@ -453,12 +443,9 @@ final class PluginsSettingsViewController: SettingsPageViewController {
             addCard(title: metadata.title ?? plugin.id,
                     subtitle: metadata.pluginDescription ?? "未填写插件描述",
                     control: pluginSwitch(plugin),
-                    subtitleLines: 2,
-                    subtitleLineSpacing: 3,
-                    controlSpacing: 22,
                     titleDetail: compatibility,
                     titleAccessory: details,
-                    fillsCopyWidth: true, icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
+                    icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
         }
     }
 
@@ -488,9 +475,9 @@ final class PluginsSettingsViewController: SettingsPageViewController {
     private func authorView(_ metadata: PluginMetadata) -> NSView? {
         guard let name = metadata.author?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
         let icon = NSImage(systemSymbolName: "person", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        let color = SettingsTheme.secondaryText
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        let font = NSFont.systemFont(ofSize: 11, weight: .regular)
+        let color = SettingsTheme.pluginMetadataText
         guard let address = metadata.authorUrl, let url = URL(string: address),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
             return metadataView(name, symbol: "person")
@@ -515,13 +502,13 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
     private func metadataView(_ text: String, symbol: String) -> NSView {
         let label = SettingsLabel(text)
-        label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = SettingsTheme.secondaryText
+        label.font = .systemFont(ofSize: 11, weight: .regular)
+        label.textColor = SettingsTheme.pluginMetadataText
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-        image.symbolConfiguration = .init(pointSize: 10, weight: .medium)
-        image.contentTintColor = SettingsTheme.secondaryText
+        image.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        image.contentTintColor = SettingsTheme.pluginMetadataText
         image.setAccessibilityElement(false)
         let stack = NSStackView(views: [image, label])
         stack.orientation = .horizontal
@@ -633,7 +620,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         if allowed == false { control.bezelColor = .controlAccentColor }
         control.toolTip = tooltip
         control.setAccessibilityLabel("\(title)，\(caption)")
-        addCard(title: title, subtitle: reason, control: control, fillsCopyWidth: true)
+        addCard(title: title, subtitle: reason, control: control)
     }
 
     @objc private func openExtensions() {
@@ -836,7 +823,9 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         addSection("运行日志")
         addCard(title: "日志目录",
                 subtitle: "\(FWRunLog.defaultDirectory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) · 当前 \(logSize)",
-                control: buttons([("打开今日日志", #selector(openTodayLog)), ("打开目录", #selector(openLogDirectory)), ("清理日志…", #selector(clearLogs))]))
+                control: symbolButtons([("doc.text", "打开今日日志", #selector(openTodayLog)),
+                                        ("folder", "打开日志目录", #selector(openLogDirectory)),
+                                        ("trash", "清理日志…", #selector(clearLogs))]))
         addCard(title: "保留天数", subtitle: "超过保留期的完整日期日志会被删除。",
                 control: popup(AppSettings.logRetentionDayOptions.map { "\($0) 天" },
                                values: AppSettings.logRetentionDayOptions,
@@ -851,7 +840,7 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
 
         addSection("维护")
         addCard(title: "设置文件", subtitle: AppSettings.fileURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                control: button("在 Finder 中显示", action: #selector(revealSettings)))
+                control: symbolButton("folder", label: "在 Finder 中显示设置文件", action: #selector(revealSettings)))
         addCard(title: "恢复默认设置", subtitle: "恢复终端、插件目录、日志、更新和开机自动运行；不移动插件文件。",
                 control: button("恢复默认设置…", action: #selector(resetSettings)))
     }
@@ -960,7 +949,7 @@ private final class QuickStartRow: NSStackView {
         let heading = NSView()
         header.isBordered = false
         header.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
+            .font: SettingsTypography.rowTitle,
             .foregroundColor: SettingsTheme.primaryText
         ])
         header.alignment = .left
@@ -974,8 +963,8 @@ private final class QuickStartRow: NSStackView {
         addArrangedSubview(heading)
 
         let label = SettingsLabel(detail)
-        label.font = .systemFont(ofSize: 13)
-        label.textColor = SettingsTheme.secondaryText
+        label.font = SettingsTypography.description
+        label.textColor = SettingsTheme.descriptionText
         label.usesSingleLineMode = false
         label.maximumNumberOfLines = 0
         label.lineBreakMode = .byWordWrapping
@@ -986,7 +975,7 @@ private final class QuickStartRow: NSStackView {
             heading.widthAnchor.constraint(equalTo: widthAnchor),
             heading.heightAnchor.constraint(equalToConstant: 48),
             header.leadingAnchor.constraint(equalTo: heading.leadingAnchor, constant: SettingsLayout.listRowInset),
-            header.trailingAnchor.constraint(equalTo: heading.trailingAnchor, constant: -22),
+            header.trailingAnchor.constraint(equalTo: heading.trailingAnchor, constant: -SettingsLayout.listRowInset),
             header.topAnchor.constraint(equalTo: heading.topAnchor),
             header.bottomAnchor.constraint(equalTo: heading.bottomAnchor),
             chevron.trailingAnchor.constraint(equalTo: header.trailingAnchor),
@@ -994,9 +983,9 @@ private final class QuickStartRow: NSStackView {
             chevron.widthAnchor.constraint(equalToConstant: 12),
             body.widthAnchor.constraint(equalTo: widthAnchor),
             label.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: SettingsLayout.listRowInset),
-            label.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -22),
+            label.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -SettingsLayout.listRowInset),
             label.topAnchor.constraint(equalTo: body.topAnchor),
-            label.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -16)
+            label.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -SettingsLayout.listRowVerticalInset)
         ])
         setExpanded(false)
     }
@@ -1026,22 +1015,22 @@ final class HelpSettingsViewController: SettingsPageViewController {
 
         addSection("帮助")
         addCard(title: "FinderWand Wiki", subtitle: "查看安装、插件开发、Finder 工具栏和常见问题。",
-                control: button("打开 Wiki", action: #selector(openWiki)))
+                control: symbolButton("book", label: "打开 Wiki", action: #selector(openWiki)))
         addCard(title: "项目主页", subtitle: AppInfo.repositoryURL.absoluteString,
-                control: button("打开项目主页", action: #selector(openRepository)))
+                control: symbolButton("arrow.up.right.square", label: "打开项目主页", action: #selector(openRepository)))
 
         addSection("反馈")
-        addCard(title: "意见反馈", subtitle: "通过邮件发送建议，收件人 \(FeedbackService.address)。",
-                control: button("发送意见…", action: #selector(sendSuggestion)))
+        addCard(title: "意见反馈", subtitle: "通过邮件发送建议。",
+                control: symbolButton("envelope", label: "发送意见…", action: #selector(sendSuggestion)))
         let pending = FeedbackService.unreportedReports().count
         addCard(title: "问题反馈",
                 subtitle: pending > 0 ? "准备包含 \(pending) 条诊断记录的邮件草稿。发送结果由邮件客户端显示。" : "通过邮件报告问题；暂无待附加的诊断记录。",
-                control: button("报告问题…", action: #selector(sendIssue)))
+                control: symbolButton("envelope", label: "报告问题…", action: #selector(sendIssue)))
         addCard(title: "GitHub Issues", subtitle: "公开提交问题。请不要附带含隐私信息的日志。",
-                control: button("新建 Issue", action: #selector(openIssues)))
+                control: symbolButton("plus.bubble", label: "新建 GitHub Issue", action: #selector(openIssues)))
 
         addCard(title: "崩溃与卡顿记录", subtitle: "\(pending) 条待反馈",
-                control: button("查看记录", action: #selector(showDiagnostics)))
+                control: symbolButton("list.bullet.rectangle", label: "查看诊断记录", action: #selector(showDiagnostics)))
     }
 
     @objc private func toggleQuickStart(_ sender: NSButton) {
@@ -1083,7 +1072,7 @@ final class DiagnosticReportsSettingsViewController: SettingsPageViewController 
             let kind = report.isHang ? "卡顿" : "崩溃"
             let status = pending.contains(report.url) ? "待反馈" : "历史记录"
             let date = report.date.formatted(date: .abbreviated, time: .shortened)
-            let reveal = button("在 Finder 中显示", action: #selector(revealReport(_:)))
+            let reveal = symbolButton("folder", label: "在 Finder 中显示诊断记录", action: #selector(revealReport(_:)))
             reveal.identifier = NSUserInterfaceItemIdentifier(report.url.path)
             addCard(title: "\(kind) · \(date) · \(status)", subtitle: report.url.lastPathComponent, control: reveal)
         }
@@ -1130,10 +1119,10 @@ final class AboutSettingsViewController: SettingsPageViewController {
                     control: button("恢复提醒", action: #selector(clearSkipped)))
         }
         addCard(title: "发布说明", subtitle: AppInfo.releaseURL.absoluteString,
-                control: button("打开 Release", action: #selector(openRelease)))
+                control: symbolButton("arrow.up.right.square", label: "打开 Release", action: #selector(openRelease)))
         addSection("开源许可")
         addCard(title: "源代码", subtitle: AppInfo.repositoryURL.absoluteString,
-                control: button("打开 GitHub", action: #selector(openRepository)))
+                control: symbolButton("arrow.up.right.square", label: "打开 GitHub", action: #selector(openRepository)))
         for item in OpenSourceLicenses.items {
             addCard(title: item.name, subtitle: item.license) { NSWorkspace.shared.open(item.url) }
         }

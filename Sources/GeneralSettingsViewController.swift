@@ -25,12 +25,14 @@ final class GeneralSettingsViewController: SettingsPageViewController {
     private func addDirectoryRow(title: String, description: String, effective: URL, pending: URL,
                                  open: Selector, choose: Selector, restore: Selector) {
         let heading = SettingsLabel(title)
-        heading.font = .systemFont(ofSize: 15, weight: .semibold)
+        heading.font = SettingsTypography.rowTitle
         heading.textColor = SettingsTheme.primaryText
 
         let explanation = NSTextField(wrappingLabelWithString: description)
-        explanation.font = .systemFont(ofSize: 13)
-        explanation.textColor = SettingsTheme.secondaryText
+        explanation.font = SettingsTypography.description
+        explanation.textColor = SettingsTheme.descriptionText
+        explanation.maximumNumberOfLines = 2
+        explanation.cell?.truncatesLastVisibleLine = true
         explanation.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let current = (effective.path as NSString).abbreviatingWithTildeInPath
@@ -52,7 +54,7 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         fieldBox.addSubview(field)
         fieldBox.addSubview(reveal)
         NSLayoutConstraint.activate([
-            fieldBox.heightAnchor.constraint(equalToConstant: 32),
+            fieldBox.heightAnchor.constraint(equalToConstant: SettingsLayout.pathFieldHeight),
             field.leadingAnchor.constraint(equalTo: fieldBox.leadingAnchor, constant: 10),
             field.centerYAnchor.constraint(equalTo: fieldBox.centerYAnchor),
             field.trailingAnchor.constraint(equalTo: reveal.leadingAnchor, constant: -4),
@@ -61,8 +63,8 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         ])
 
         let controls = NSView()
-        let change = button("修改目录…", action: choose)
-        let reset = button("恢复默认", action: restore)
+        let change = symbolButton("pencil", label: "修改\(title)…", action: choose)
+        let reset = symbolButton("arrow.counterclockwise", label: "恢复默认\(title)", action: restore)
         for button in [change, reset] {
             button.setContentHuggingPriority(.required, for: .horizontal)
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -86,17 +88,21 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         row.orientation = .vertical
         row.alignment = .leading
         row.spacing = 5
-        row.edgeInsets = NSEdgeInsets(top: 16, left: 22, bottom: 16, right: 22)
-        row.setCustomSpacing(10, after: explanation)
+        let inset = SettingsLayout.listRowInset
+        let verticalInset = SettingsLayout.listRowVerticalInset
+        row.edgeInsets = NSEdgeInsets(top: verticalInset, left: inset, bottom: verticalInset, right: inset)
+        row.setCustomSpacing(8, after: explanation)
         addRow(row)
-        controls.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -44).isActive = true
+        let hasPendingChange = effective.path != pending.path
+        row.heightAnchor.constraint(equalToConstant: SettingsLayout.pathRowHeight + (hasPendingChange ? 20 : 0)).isActive = true
+        controls.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -2 * inset).isActive = true
         explanation.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
 
-        if effective.path != pending.path {
+        if hasPendingChange {
             let next = (pending.path as NSString).abbreviatingWithTildeInPath
             let status = SettingsLabel("重启后生效：\(next)")
-            status.font = .systemFont(ofSize: 12)
-            status.textColor = SettingsTheme.secondaryText
+            status.font = SettingsTypography.caption
+            status.textColor = SettingsTheme.descriptionText
             status.lineBreakMode = .byTruncatingMiddle
             status.toolTip = pending.path
             status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

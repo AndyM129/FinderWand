@@ -169,12 +169,12 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     private func summary() -> NSView {
         let metadata = plugin.metadata
         let meta = SettingsLabel([metadata.version.map { "v\($0)" }, plugin.id, metadata.author].compactMap { $0 }.joined(separator: " · "))
-        meta.font = .systemFont(ofSize: 12, weight: .medium)
-        meta.textColor = SettingsTheme.secondaryText
+        meta.font = SettingsTypography.caption
+        meta.textColor = SettingsTheme.descriptionText
 
         let description = SettingsLabel(metadata.pluginDescription ?? "未填写插件描述")
-        description.font = .systemFont(ofSize: 13)
-        description.textColor = SettingsTheme.sidebarText
+        description.font = SettingsTypography.description
+        description.textColor = SettingsTheme.descriptionText
         description.usesSingleLineMode = false
         description.maximumNumberOfLines = 2
         description.lineBreakMode = .byTruncatingTail
@@ -296,20 +296,19 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             let blocked = metadata.schemaRejection(pluginID: plugin.id)
                 ?? (!metadata.enabled ? "插件已停用" : nil)
                 ?? (!metadata.entries.contains(.toolbar) ? "插件未声明工具栏入口" : nil)
-            var controls: [(String, Selector)] = []
-            if blocked == nil { controls.append((hasButton ? "重新生成" : "生成按钮", #selector(generateToolbar))) }
+            var controls: [(String, String, Selector)] = []
+            if blocked == nil {
+                controls.append((hasButton ? "arrow.clockwise" : "plus.square", hasButton ? "重新生成工具栏按钮" : "生成工具栏按钮", #selector(generateToolbar)))
+            }
             if hasButton {
-                controls += [("在 Finder 中显示", #selector(revealToolbar)), ("移除", #selector(removeToolbar))]
+                controls += [("folder", "在 Finder 中显示工具栏按钮", #selector(revealToolbar)),
+                             ("trash", "移除工具栏按钮…", #selector(removeToolbar))]
             }
             addSection("Finder 工具栏")
-            let toolbarControls = controls.isEmpty ? nil : buttons(controls)
-            if let toolbarControls {
-                toolbarControls.widthAnchor.constraint(equalToConstant: toolbarControls.fittingSize.width).isActive = true
-            }
+            let toolbarControls = controls.isEmpty ? nil : symbolButtons(controls)
             addCard(title: blocked ?? (hasButton ? "按钮已生成" : "尚未生成按钮"),
                     subtitle: "⌘ 拖入或拖出工具栏，⌥ 点击显示完整菜单。",
-                    control: toolbarControls, subtitleLines: 2,
-                    controlSpacing: 14, fillsCopyWidth: true)
+                    control: toolbarControls)
         }
     }
 
@@ -327,7 +326,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil ? url : nil
         }
         let valueView = SettingsLabel(displayValue)
-        valueView.font = .systemFont(ofSize: 13)
+        valueView.font = SettingsTypography.caption
         valueView.textColor = url == nil ? SettingsTheme.primaryText : .linkColor
         valueView.usesSingleLineMode = false
         valueView.maximumNumberOfLines = 0
@@ -339,7 +338,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
 
         let keyLabel = SettingsLabel(key)
         keyLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        keyLabel.textColor = SettingsTheme.secondaryText
+        keyLabel.textColor = SettingsTheme.descriptionText
         keyLabel.translatesAutoresizingMaskIntoConstraints = false
         valueView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -348,13 +347,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         row.addSubview(keyLabel)
         row.addSubview(valueView)
         NSLayoutConstraint.activate([
-            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 22),
+            keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: SettingsLayout.listRowInset),
             keyLabel.widthAnchor.constraint(equalToConstant: 120),
             keyLabel.firstBaselineAnchor.constraint(equalTo: valueView.firstBaselineAnchor),
             valueView.leadingAnchor.constraint(equalTo: keyLabel.trailingAnchor, constant: 12),
-            valueView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -22),
-            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: 11),
-            valueView.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -11),
+            valueView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -SettingsLayout.listRowInset),
+            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: 9),
+            valueView.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -9),
             row.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
         ])
         if let url {
@@ -388,7 +387,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         if exists {
             do { text = try String(contentsOf: url, encoding: .utf8) }
             catch {
-                addCard(title: "无法读取 \(fileName)", subtitle: error.localizedDescription, subtitleLines: 2)
+                addCard(title: "无法读取 \(fileName)", subtitle: error.localizedDescription)
                 return
             }
         } else {
