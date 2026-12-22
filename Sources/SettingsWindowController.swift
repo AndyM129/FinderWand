@@ -29,6 +29,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.title = "FinderWand 设置"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.minSize = NSSize(width: 780, height: 540)
         window.delegate = self
         configureWindowContent()
@@ -153,15 +155,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func configureWindowContent() {
         let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = SettingsTheme.mainBackground.cgColor
         let divider = NSView()
         divider.wantsLayer = true
-        divider.layer?.backgroundColor = SettingsTheme.divider.cgColor
+        divider.layer?.backgroundColor = SettingsTheme.windowDivider.cgColor
         divider.translatesAutoresizingMaskIntoConstraints = false
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.onSelect = { [weak self] page in self?.show(route: .page(page), recordHistory: true) }
         detailContainer.translatesAutoresizingMaskIntoConstraints = false
+        detailContainer.wantsLayer = true
+        detailContainer.layer?.backgroundColor = SettingsTheme.mainBackground.cgColor
         pageTitle.font = SettingsTypography.pageTitle
         pageTitle.textColor = SettingsTheme.primaryText
         pageTitle.lineBreakMode = .byTruncatingTail
@@ -438,7 +440,7 @@ private final class SettingsSidebarItem: NSControl {
     }
 }
 
-private final class SettingsSidebarView: NSView {
+private final class SettingsSidebarView: NSVisualEffectView {
     var onSelect: ((SettingsPage) -> Void)?
     private var items: [SettingsSidebarItem] = []
     private var selectedPage: SettingsPage = .general
@@ -446,8 +448,15 @@ private final class SettingsSidebarView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = SettingsTheme.sidebarBackground.cgColor
+        appearance = NSAppearance(named: .darkAqua)
+        material = .sidebar
+        blendingMode = .behindWindow
+        state = .followsWindowActiveState
+        let tint = NSView(frame: bounds)
+        tint.autoresizingMask = [.width, .height]
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = SettingsTheme.sidebarTint.cgColor
+        addSubview(tint)
         focusRingType = .none
         buildContent()
     }
@@ -538,18 +547,19 @@ private final class SettingsSidebarView: NSView {
 }
 
 enum SettingsTheme {
-    static let sidebarBackground = NSColor(srgbRed: 0.147, green: 0.147, blue: 0.160, alpha: 1)
-    static let mainBackground = NSColor(srgbRed: 0.094, green: 0.094, blue: 0.103, alpha: 1)
-    static let cardBackground = NSColor(srgbRed: 0.125, green: 0.125, blue: 0.135, alpha: 1)
-    static let sidebarSelection = NSColor(srgbRed: 0.118, green: 0.118, blue: 0.127, alpha: 1)
-    static let sidebarHover = NSColor(srgbRed: 0.130, green: 0.130, blue: 0.140, alpha: 1)
+    static let sidebarTint = NSColor(srgbRed: 0.145, green: 0.145, blue: 0.145, alpha: 0.68)
+    static let mainBackground = NSColor(srgbRed: 0.094, green: 0.094, blue: 0.094, alpha: 1)
+    static let cardBackground = NSColor(srgbRed: 0.141, green: 0.141, blue: 0.141, alpha: 1)
+    static let windowDivider = NSColor(srgbRed: 0.16, green: 0.16, blue: 0.16, alpha: 1)
+    static let sidebarSelection = NSColor(srgbRed: 0.22, green: 0.22, blue: 0.22, alpha: 1)
+    static let sidebarHover = NSColor(srgbRed: 0.188, green: 0.188, blue: 0.188, alpha: 1)
     static let divider = NSColor(calibratedWhite: 1, alpha: 0.045)
     static let primaryText = NSColor(calibratedWhite: 0.94, alpha: 1)
-    static let sectionText = NSColor(srgbRed: 0.69, green: 0.69, blue: 0.73, alpha: 1)
-    static let descriptionText = NSColor(srgbRed: 0.64, green: 0.64, blue: 0.68, alpha: 1)
+    static let sectionText = NSColor(srgbRed: 0.69, green: 0.69, blue: 0.69, alpha: 1)
+    static let descriptionText = NSColor(srgbRed: 0.65, green: 0.65, blue: 0.65, alpha: 1)
     static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
     static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)
-    static let pluginMetadataText = NSColor(srgbRed: 0.54, green: 0.54, blue: 0.57, alpha: 1)
+    static let pluginMetadataText = NSColor(srgbRed: 0.54, green: 0.54, blue: 0.54, alpha: 1)
 }
 
 enum SettingsTypography {
