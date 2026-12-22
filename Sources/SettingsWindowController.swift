@@ -377,9 +377,9 @@ private final class SettingsSidebarItem: NSControl {
 
     private func updateAppearance() {
         layer?.backgroundColor = (isSelected ? SettingsTheme.sidebarSelection : .clear).cgColor
-        label.textColor = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
-        // 选中项图标用系统强调色，当前页面不只靠背景深浅区分
-        icon.contentTintColor = isSelected ? .controlAccentColor : SettingsTheme.sidebarText
+        let color = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
+        label.textColor = color
+        icon.contentTintColor = color
         setAccessibilitySelected(isSelected)
     }
 
@@ -403,7 +403,7 @@ private final class SettingsSidebarView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = SettingsTheme.sidebarBackground.cgColor
-        focusRingType = .exterior
+        focusRingType = .none
         buildContent()
     }
 
@@ -416,8 +416,6 @@ private final class SettingsSidebarView: NSView {
     // 键盘：侧栏整体可获得焦点（Tab 进入），上下键在页面间移动
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { true }
-    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
-    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
 
     override func keyDown(with event: NSEvent) {
         let pages = SettingsPage.allCases
@@ -428,16 +426,6 @@ private final class SettingsSidebarView: NSView {
         case 125, 126: NSSound.beep()
         default: super.keyDown(with: event)
         }
-    }
-
-    // 获得键盘焦点时，在当前选中项外画系统焦点环
-    override func drawFocusRingMask() {
-        guard let item = items.first(where: { $0.page == selectedPage }) else { return }
-        let rect = item.convert(item.bounds, to: self)
-        NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10).fill()
-    }
-    override var focusRingMaskBounds: NSRect {
-        items.first(where: { $0.page == selectedPage }).map { $0.convert($0.bounds, to: self) } ?? .zero
     }
 
     // 读屏：侧栏是一个列表
@@ -505,13 +493,11 @@ private final class SettingsSidebarView: NSView {
 }
 
 enum SettingsTheme {
-    // 层次按实测对比度调整：卡片与主背景 1.18:1（原 1.07:1），选中态与侧栏 1.50:1（原 1.09:1，且原值比侧栏更暗）。
-    // 文字对比度保持 4.5:1 以上：次要文字在卡片上 5.09:1，主文字在选中态上 9.92:1。
     static let sidebarBackground = NSColor(calibratedRed: 0.108, green: 0.108, blue: 0.122, alpha: 1)
     static let mainBackground = NSColor(calibratedRed: 0.061, green: 0.061, blue: 0.070, alpha: 1)
-    static let cardBackground = NSColor(calibratedRed: 0.129, green: 0.129, blue: 0.145, alpha: 1)
-    static let sidebarSelection = NSColor(calibratedRed: 0.227, green: 0.227, blue: 0.247, alpha: 1)
-    static let divider = NSColor(calibratedWhite: 1, alpha: 0.08)
+    static let cardBackground = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 1)
+    static let sidebarSelection = NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.084, alpha: 1)
+    static let divider = NSColor(calibratedWhite: 1, alpha: 0.045)
     static let primaryText = NSColor(calibratedWhite: 0.94, alpha: 1)
     static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
     static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)
