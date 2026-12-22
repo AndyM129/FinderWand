@@ -15,23 +15,23 @@ enum MarkdownRenderer {
 
 private struct AttributedMarkdownBuilder: MarkupWalker {
     private(set) var result = NSMutableAttributedString()
-    private var font = NSFont.systemFont(ofSize: 13)
+    private var font = SettingsTypography.documentBody
     private var color = SettingsTheme.sidebarText
     private var link: URL?
     private var indent: CGFloat = 0
     private var paragraphBefore: CGFloat = 0
 
-    private let bodyFont = NSFont.systemFont(ofSize: 13)
-    private let codeFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    private let bodyFont = SettingsTypography.documentBody
+    private let codeFont = SettingsTypography.code
 
     // MARK: - 块级元素
 
     mutating func visitHeading(_ heading: Heading) {
-        let sizes: [CGFloat] = [20, 17, 15, 14, 13, 13]
+        let headings = SettingsTypography.documentHeadings
         let saved = (font, color)
-        font = .systemFont(ofSize: sizes[min(heading.level, 6) - 1], weight: .semibold)
+        font = headings[min(heading.level, headings.count) - 1]
         color = SettingsTheme.primaryText
-        paragraphBefore = result.length == 0 ? 0 : 10
+        paragraphBefore = result.length == 0 ? 0 : SettingsLayout.documentHeadingGap
         descendInto(heading)
         endBlock()
         (font, color) = saved
@@ -48,7 +48,7 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
             .font: codeFont,
             .foregroundColor: SettingsTheme.primaryText,
             .backgroundColor: SettingsTheme.mainBackground,
-            .paragraphStyle: paragraphStyle(spacingAfter: 10)
+            .paragraphStyle: paragraphStyle(spacingAfter: SettingsLayout.documentBlockGap)
         ]))
         result.append(NSAttributedString(string: "\n"))
     }
@@ -56,7 +56,7 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
     mutating func visitBlockQuote(_ blockQuote: BlockQuote) {
         let saved = (color, indent)
         color = SettingsTheme.secondaryText
-        indent += 14
+        indent += SettingsLayout.documentQuoteInset
         descendInto(blockQuote)
         (color, indent) = saved
     }
@@ -71,7 +71,7 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
 
     private mutating func renderList(_ list: some ListItemContainer, ordered: Bool, start: Int) {
         let savedIndent = indent
-        indent += 18
+        indent += SettingsLayout.documentListInset
         for (offset, child) in list.children.enumerated() {
             guard let item = child as? ListItem else { continue }
             let marker: String
@@ -95,11 +95,11 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
     }
 
     private mutating func appendTableRow(_ cells: [String], header: Bool) {
-        let rowFont = header ? NSFont.systemFont(ofSize: 13, weight: .semibold) : bodyFont
+        let rowFont = header ? SettingsTypography.documentTableHeader : bodyFont
         result.append(NSAttributedString(string: cells.joined(separator: "  │  ") + "\n", attributes: [
             .font: rowFont,
             .foregroundColor: header ? SettingsTheme.primaryText : SettingsTheme.sidebarText,
-            .paragraphStyle: paragraphStyle(spacingAfter: 4)
+            .paragraphStyle: paragraphStyle(spacingAfter: SettingsLayout.documentTableRowGap)
         ]))
     }
 
@@ -107,7 +107,7 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
         result.append(NSAttributedString(string: "\u{2014}\u{2014}\u{2014}\n", attributes: [
             .font: bodyFont,
             .foregroundColor: SettingsTheme.secondaryText,
-            .paragraphStyle: paragraphStyle(spacingAfter: 10)
+            .paragraphStyle: paragraphStyle(spacingAfter: SettingsLayout.documentBlockGap)
         ]))
     }
 
@@ -176,7 +176,7 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: color,
-            .paragraphStyle: paragraphStyle(spacingAfter: 8)
+            .paragraphStyle: paragraphStyle(spacingAfter: SettingsLayout.documentParagraphGap)
         ]
         if let link { attributes[.link] = link }
         return attributes
@@ -186,8 +186,8 @@ private struct AttributedMarkdownBuilder: MarkupWalker {
         let style = NSMutableParagraphStyle()
         style.paragraphSpacing = spacingAfter
         style.paragraphSpacingBefore = paragraphBefore
-        style.lineSpacing = 2
-        style.firstLineHeadIndent = max(indent - 18, 0)
+        style.lineSpacing = SettingsLayout.documentLineGap
+        style.firstLineHeadIndent = max(indent - SettingsLayout.documentListInset, 0)
         style.headIndent = indent
         style.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
         return style

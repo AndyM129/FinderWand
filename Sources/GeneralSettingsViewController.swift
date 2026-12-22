@@ -31,7 +31,7 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         let explanation = NSTextField(wrappingLabelWithString: description)
         explanation.font = SettingsTypography.description
         explanation.textColor = SettingsTheme.descriptionText
-        explanation.maximumNumberOfLines = 2
+        explanation.maximumNumberOfLines = SettingsLayout.rowDescriptionLines
         explanation.cell?.truncatesLastVisibleLine = true
         explanation.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -41,7 +41,7 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         field.lineBreakMode = .byTruncatingMiddle
         field.toolTip = effective.path
         field.setAccessibilityLabel("当前生效的\(title)")
-        field.font = .systemFont(ofSize: 13)
+        field.font = SettingsTypography.pathValue
         field.textColor = SettingsTheme.primaryText
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.translatesAutoresizingMaskIntoConstraints = false
@@ -49,16 +49,16 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         let reveal = symbolButton("folder", label: "在 Finder 中打开\(title)", action: open)
         let fieldBox = NSView()
         fieldBox.wantsLayer = true
-        fieldBox.layer?.cornerRadius = 7
-        fieldBox.layer?.backgroundColor = SettingsTheme.divider.cgColor
+        fieldBox.layer?.cornerRadius = SettingsLayout.pathFieldRadius
+        fieldBox.layer?.backgroundColor = SettingsTheme.pathFieldBackground.cgColor
         fieldBox.addSubview(field)
         fieldBox.addSubview(reveal)
         NSLayoutConstraint.activate([
             fieldBox.heightAnchor.constraint(equalToConstant: SettingsLayout.pathFieldHeight),
-            field.leadingAnchor.constraint(equalTo: fieldBox.leadingAnchor, constant: 10),
+            field.leadingAnchor.constraint(equalTo: fieldBox.leadingAnchor, constant: SettingsLayout.pathFieldTextInset),
             field.centerYAnchor.constraint(equalTo: fieldBox.centerYAnchor),
-            field.trailingAnchor.constraint(equalTo: reveal.leadingAnchor, constant: -4),
-            reveal.trailingAnchor.constraint(equalTo: fieldBox.trailingAnchor, constant: -4),
+            field.trailingAnchor.constraint(equalTo: reveal.leadingAnchor, constant: -SettingsLayout.pathRevealInset),
+            reveal.trailingAnchor.constraint(equalTo: fieldBox.trailingAnchor, constant: -SettingsLayout.pathRevealInset),
             reveal.centerYAnchor.constraint(equalTo: fieldBox.centerYAnchor)
         ])
 
@@ -77,9 +77,9 @@ final class GeneralSettingsViewController: SettingsPageViewController {
             fieldBox.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
             fieldBox.topAnchor.constraint(equalTo: controls.topAnchor),
             fieldBox.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
-            change.leadingAnchor.constraint(equalTo: fieldBox.trailingAnchor, constant: 8),
+            change.leadingAnchor.constraint(equalTo: fieldBox.trailingAnchor, constant: SettingsLayout.pathActionGap),
             change.centerYAnchor.constraint(equalTo: controls.centerYAnchor),
-            reset.leadingAnchor.constraint(equalTo: change.trailingAnchor, constant: 8),
+            reset.leadingAnchor.constraint(equalTo: change.trailingAnchor, constant: SettingsLayout.pathActionGap),
             reset.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             reset.centerYAnchor.constraint(equalTo: controls.centerYAnchor)
         ])
@@ -87,14 +87,14 @@ final class GeneralSettingsViewController: SettingsPageViewController {
         let row = NSStackView(views: [heading, explanation, controls])
         row.orientation = .vertical
         row.alignment = .leading
-        row.spacing = 5
+        row.spacing = SettingsLayout.pathTextGap
         let inset = SettingsLayout.listRowInset
         let verticalInset = SettingsLayout.listRowVerticalInset
         row.edgeInsets = NSEdgeInsets(top: verticalInset, left: inset, bottom: verticalInset, right: inset)
-        row.setCustomSpacing(8, after: explanation)
+        row.setCustomSpacing(SettingsLayout.pathFieldTopGap, after: explanation)
         addRow(row)
         let hasPendingChange = effective.path != pending.path
-        row.heightAnchor.constraint(equalToConstant: SettingsLayout.pathRowHeight + (hasPendingChange ? 20 : 0)).isActive = true
+        row.heightAnchor.constraint(equalToConstant: SettingsLayout.pathRowHeight + (hasPendingChange ? SettingsLayout.pathPendingStatusHeight : 0)).isActive = true
         controls.widthAnchor.constraint(equalTo: row.widthAnchor, constant: -2 * inset).isActive = true
         explanation.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
 
@@ -112,7 +112,7 @@ final class GeneralSettingsViewController: SettingsPageViewController {
 
     private func configureLoginSwitch() -> NSSwitch {
         loginSwitch.state = LoginItemManager.shared.isEnabled ? .on : .off
-        loginSwitch.controlSize = .small
+        loginSwitch.controlSize = SettingsLayout.switchControlSize
         loginSwitch.target = self
         loginSwitch.action = #selector(changeLoginItem(_:))
         return loginSwitch
@@ -130,11 +130,11 @@ final class GeneralSettingsViewController: SettingsPageViewController {
             if driver.id == preferredID, driver.isInstalled { terminalPopup.select(item) }
         }
         if terminalPopup.selectedItem == nil { terminalPopup.selectItem(at: 0) }
-        terminalPopup.controlSize = .regular
+        terminalPopup.controlSize = SettingsLayout.buttonControlSize
         terminalPopup.bezelStyle = .rounded
         terminalPopup.target = self
         terminalPopup.action = #selector(selectTerminal(_:))
-        terminalPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 132).isActive = true
+        terminalPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: SettingsLayout.terminalPickerMinimumWidth).isActive = true
         return terminalPopup
     }
 

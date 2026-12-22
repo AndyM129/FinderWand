@@ -3,8 +3,6 @@ import AppKit
 /// 横向排列标签，宽度不足时自动换行；高度随行数变化，供自动布局读取。
 final class WrappingChipsView: NSView {
     private let chips: [NSView]
-    private let spacing: CGFloat = 6
-    private let lineSpacing: CGFloat = 6
     /// 高度约束由当前宽度推算；用约束而非 intrinsicContentSize，测量时也能拿到正确高度
     private var heightConstraint: NSLayoutConstraint?
     private var lastWidth: CGFloat = -1
@@ -53,11 +51,11 @@ final class WrappingChipsView: NSView {
             let size = chip.fittingSize
             if x > 0, x + size.width > width {
                 x = 0
-                y += lineHeight + lineSpacing
+                y += lineHeight + SettingsLayout.badgeLineGap
                 lineHeight = 0
             }
             chip.frame = NSRect(x: x, y: y, width: min(size.width, width), height: size.height)
-            x += size.width + spacing
+            x += size.width + SettingsLayout.badgeGap
             lineHeight = max(lineHeight, size.height)
         }
         return chips.isEmpty ? 0 : y + lineHeight
@@ -75,9 +73,9 @@ enum ShellHighlighter {
         let text = NSMutableAttributedString(string: source, attributes: [.font: font, .foregroundColor: baseColor])
         let whole = NSRange(location: 0, length: text.length)
         let keywordPattern = "\\b(" + keywords.joined(separator: "|") + ")\\b"
-        apply(keywordPattern, color: NSColor.systemPink, to: text, in: whole)
-        apply(#"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@#?*!$-]"#, color: NSColor.systemTeal, to: text, in: whole)
-        apply(#""(?:\\.|[^"\\])*"|'[^']*'"#, color: NSColor.systemGreen, to: text, in: whole)
+        apply(keywordPattern, color: SettingsTheme.codeKeyword, to: text, in: whole)
+        apply(#"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@#?*!$-]"#, color: SettingsTheme.codeVariable, to: text, in: whole)
+        apply(#""(?:\\.|[^"\\])*"|'[^']*'"#, color: SettingsTheme.codeString, to: text, in: whole)
         // 注释最后处理，覆盖注释内被误判的关键字与字符串；`#` 必须位于行首或空白之后，避免误伤 `$#`、`${#var}`。
         apply(#"(?m)(?:^|(?<=\s))#.*$"#, color: SettingsTheme.secondaryText, to: text, in: whole)
         return text

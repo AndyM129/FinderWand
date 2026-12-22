@@ -99,7 +99,7 @@ class SettingsPageViewController: NSViewController {
         label.textColor = SettingsTheme.sectionText
         if !title.isEmpty {
             if !content.arrangedSubviews.isEmpty {
-                content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
+                content.setCustomSpacing(SettingsLayout.sectionGap, after: content.arrangedSubviews.last!)
             }
             let heading = NSView()
             label.translatesAutoresizingMaskIntoConstraints = false
@@ -107,7 +107,7 @@ class SettingsPageViewController: NSViewController {
             content.addArrangedSubview(heading)
             NSLayoutConstraint.activate([
                 heading.widthAnchor.constraint(equalTo: content.widthAnchor),
-                heading.heightAnchor.constraint(equalToConstant: 28),
+                heading.heightAnchor.constraint(equalToConstant: SettingsLayout.sectionHeaderHeight),
                 label.leadingAnchor.constraint(equalTo: heading.leadingAnchor, constant: SettingsLayout.listRowInset),
                 label.topAnchor.constraint(equalTo: heading.topAnchor)
             ])
@@ -115,7 +115,7 @@ class SettingsPageViewController: NSViewController {
                 accessory.translatesAutoresizingMaskIntoConstraints = false
                 heading.addSubview(accessory)
                 NSLayoutConstraint.activate([
-                    accessory.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 8),
+                    accessory.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: SettingsLayout.sectionAccessoryGap),
                     accessory.trailingAnchor.constraint(equalTo: heading.trailingAnchor, constant: -SettingsLayout.listRowInset),
                     accessory.centerYAnchor.constraint(equalTo: label.centerYAnchor)
                 ])
@@ -128,7 +128,7 @@ class SettingsPageViewController: NSViewController {
         group.spacing = 0
         group.wantsLayer = true
         group.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
-        group.layer?.cornerRadius = 16
+        group.layer?.cornerRadius = SettingsLayout.cardRadius
         group.layer?.masksToBounds = true
         group.translatesAutoresizingMaskIntoConstraints = false
         content.addArrangedSubview(group)
@@ -138,7 +138,7 @@ class SettingsPageViewController: NSViewController {
 
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
-                 controlSpacing: CGFloat = 16,
+                 controlSpacing: CGFloat = SettingsLayout.listControlGap,
                  titleDetail: String? = nil, titleAccessory: NSView? = nil,
                  icon: NSImageView? = nil,
                  onClick: (() -> Void)? = nil) -> NSView {
@@ -168,7 +168,7 @@ class SettingsPageViewController: NSViewController {
             let line = NSStackView(views: titleViews)
             line.orientation = .horizontal
             line.alignment = .firstBaseline
-            line.spacing = 6
+            line.spacing = SettingsLayout.rowMetadataGap
             line.widthAnchor.constraint(lessThanOrEqualToConstant: ceil(line.fittingSize.width)).isActive = true
             titleLine = line
         } else {
@@ -178,7 +178,7 @@ class SettingsPageViewController: NSViewController {
         subtitleLabel.font = SettingsTypography.description
         subtitleLabel.textColor = SettingsTheme.descriptionText
         subtitleLabel.usesSingleLineMode = false
-        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.maximumNumberOfLines = SettingsLayout.rowDescriptionLines
         subtitleLabel.lineBreakMode = .byWordWrapping
         subtitleLabel.cell?.truncatesLastVisibleLine = true
         subtitleLabel.cell?.wraps = true
@@ -196,7 +196,7 @@ class SettingsPageViewController: NSViewController {
         let copy = NSStackView(views: [titleLine, subtitleLabel])
         copy.orientation = .vertical
         copy.alignment = .leading
-        copy.spacing = 3
+        copy.spacing = SettingsLayout.textLineGap
         copy.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(copy)
 
@@ -207,12 +207,12 @@ class SettingsPageViewController: NSViewController {
         if let icon {
             icon.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(icon)
-            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12)
+            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsLayout.listRowIconGap)
             constraints += [
                 icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: SettingsLayout.listRowInset),
                 icon.centerYAnchor.constraint(equalTo: card.centerYAnchor),
-                icon.widthAnchor.constraint(equalToConstant: 32),
-                icon.heightAnchor.constraint(equalToConstant: 32)
+                icon.widthAnchor.constraint(equalToConstant: SettingsLayout.listRowIconSize),
+                icon.heightAnchor.constraint(equalToConstant: SettingsLayout.listRowIconSize)
             ]
         }
         constraints.append(subtitleLabel.widthAnchor.constraint(equalTo: copy.widthAnchor))
@@ -261,7 +261,7 @@ class SettingsPageViewController: NSViewController {
         label.translatesAutoresizingMaskIntoConstraints = false
         footer.addSubview(label)
         content.addArrangedSubview(footer)
-        content.setCustomSpacing(8, after: group)
+        content.setCustomSpacing(SettingsLayout.sectionFooterGap, after: group)
         NSLayoutConstraint.activate([
             footer.widthAnchor.constraint(equalTo: content.widthAnchor),
             label.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: SettingsLayout.listRowInset),
@@ -282,7 +282,7 @@ class SettingsPageViewController: NSViewController {
         group.addArrangedSubview(container)
         NSLayoutConstraint.activate([
             container.widthAnchor.constraint(equalTo: group.widthAnchor),
-            container.heightAnchor.constraint(equalToConstant: 1),
+            container.heightAnchor.constraint(equalToConstant: SettingsLayout.separatorThickness),
             line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: SettingsLayout.listRowInset),
             line.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -SettingsLayout.listRowInset),
             line.topAnchor.constraint(equalTo: container.topAnchor),
@@ -293,7 +293,7 @@ class SettingsPageViewController: NSViewController {
     func button(_ title: String, action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
-        button.controlSize = .regular
+        button.controlSize = SettingsLayout.buttonControlSize
         return button
     }
 
@@ -303,7 +303,7 @@ class SettingsPageViewController: NSViewController {
         control.bezelStyle = .rounded
         control.isBordered = false
         control.contentTintColor = SettingsTheme.secondaryText
-        control.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+        control.symbolConfiguration = SettingsTypography.rowActionSymbol
         control.toolTip = label
         control.setAccessibilityLabel(label)
         control.translatesAutoresizingMaskIntoConstraints = false
@@ -319,7 +319,7 @@ class SettingsPageViewController: NSViewController {
         let stack = NSStackView(views: controls)
         stack.orientation = .horizontal
         stack.distribution = .fill
-        stack.spacing = 4
+        stack.spacing = SettingsLayout.symbolButtonGap
         // 整组按图标与间距取宽，避免外层列表把空白分配给按钮组。
         let width = CGFloat(controls.count) * SettingsLayout.symbolButtonSize
             + CGFloat(max(0, controls.count - 1)) * stack.spacing
@@ -329,7 +329,7 @@ class SettingsPageViewController: NSViewController {
 
     func smallSwitch() -> NSSwitch {
         let control = NSSwitch()
-        control.controlSize = .small
+        control.controlSize = SettingsLayout.switchControlSize
         return control
     }
 
@@ -393,10 +393,11 @@ private final class DottedAuthorButton: NSButton {
         guard let cell else { return }
         let title = cell.titleRect(forBounds: bounds)
         let end = min(title.maxX, title.minX + attributedTitle.size().width)
-        let y = isFlipped ? title.maxY - 0.5 : title.minY - 0.5
-        SettingsTheme.pluginMetadataText.withAlphaComponent(0.34).setFill()
-        for x in stride(from: title.minX + 0.5, to: end, by: 2.8) {
-            NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 1, height: 1)).fill()
+        let size = SettingsLayout.authorDotSize
+        let y = (isFlipped ? title.maxY : title.minY) - size / 2
+        SettingsTheme.authorUnderline.setFill()
+        for x in stride(from: title.minX + size / 2, to: end, by: SettingsLayout.authorDotPitch) {
+            NSBezierPath(ovalIn: NSRect(x: x, y: y, width: size, height: size)).fill()
         }
     }
 }
@@ -425,7 +426,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
             symbolButton("folder", label: "打开插件目录", action: #selector(openPluginDirectory))
         ])
         controls.orientation = .horizontal
-        controls.spacing = 4
+        controls.spacing = SettingsLayout.symbolButtonGap
         addSection("已安装插件（\(plugins.count)）", accessory: controls)
         if plugins.isEmpty {
             addCard(title: "暂无插件", subtitle: "点击上方的「＋」新建或安装插件。")
@@ -439,7 +440,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
                 [authorView(metadata)].compactMap { $0 })
             details.orientation = .horizontal
             details.alignment = .firstBaseline
-            details.spacing = 8
+            details.spacing = SettingsLayout.pluginMetadataGap
             addCard(title: metadata.title ?? plugin.id,
                     subtitle: metadata.pluginDescription ?? "未填写插件描述",
                     control: pluginSwitch(plugin),
@@ -451,7 +452,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
     private func pluginIcon(_ plugin: PluginService.InstalledPlugin) -> NSImageView {
         let icon = NSImageView(image: NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil) ?? NSImage())
-        icon.symbolConfiguration = .init(pointSize: 18, weight: .medium)
+        icon.symbolConfiguration = SettingsTypography.pluginPlaceholderSymbol
         icon.contentTintColor = SettingsTheme.secondaryText
         icon.imageScaling = .scaleProportionallyUpOrDown
         PluginIconLoader.resolveImage(raw: plugin.metadata.iconUrl, pluginFolder: plugin.entryURL.deletingLastPathComponent()) { [weak icon] image in
@@ -475,8 +476,8 @@ final class PluginsSettingsViewController: SettingsPageViewController {
     private func authorView(_ metadata: PluginMetadata) -> NSView? {
         guard let name = metadata.author?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
         let icon = NSImage(systemSymbolName: "person", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        let font = NSFont.systemFont(ofSize: 11, weight: .regular)
+            .withSymbolConfiguration(SettingsTypography.authorSymbol)
+        let font = SettingsTypography.pluginMetadata
         let color = SettingsTheme.pluginMetadataText
         guard let address = metadata.authorUrl, let url = URL(string: address),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
@@ -502,18 +503,18 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
     private func metadataView(_ text: String, symbol: String) -> NSView {
         let label = SettingsLabel(text)
-        label.font = .systemFont(ofSize: 11, weight: .regular)
+        label.font = SettingsTypography.pluginMetadata
         label.textColor = SettingsTheme.pluginMetadataText
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-        image.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        image.symbolConfiguration = SettingsTypography.metadataSymbol
         image.contentTintColor = SettingsTheme.pluginMetadataText
         image.setAccessibilityElement(false)
         let stack = NSStackView(views: [image, label])
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 3
+        stack.spacing = SettingsLayout.metadataIconGap
         return stack
     }
 
@@ -676,7 +677,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
 
     private func showGuide(for permission: String) {
         guide?.close()
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 292, height: 132),
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: SettingsLayout.guideSize),
                             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.title = "开启\(permission)"
@@ -685,16 +686,16 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         let appName = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
         let app = PermissionGuideAppIcon(appURL: Bundle.main.bundleURL)
         let instructions = NSTextField(wrappingLabelWithString: "将图标拖到「\(permission)」列表，再打开 \(appName) 的开关。也可点击列表下方的「＋」手动添加。")
-        instructions.preferredMaxLayoutWidth = 190
+        instructions.preferredMaxLayoutWidth = SettingsLayout.guideTextWidth
         let row = NSStackView(views: [app, instructions])
-        row.spacing = 12
+        row.spacing = SettingsLayout.guideIconGap
         row.translatesAutoresizingMaskIntoConstraints = false
         guard let contentView = panel.contentView else { return }
         contentView.addSubview(row)
         NSLayoutConstraint.activate([
-            app.widthAnchor.constraint(equalToConstant: 52), app.heightAnchor.constraint(equalToConstant: 52),
-            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            app.widthAnchor.constraint(equalToConstant: SettingsLayout.guideIconSize), app.heightAnchor.constraint(equalToConstant: SettingsLayout.guideIconSize),
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: SettingsLayout.guideInset),
+            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -SettingsLayout.guideInset),
             row.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
         ])
         panel.center()
@@ -720,9 +721,10 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         }
         let screen = target.flatMap { target in NSScreen.screens.first { $0.frame.contains(NSPoint(x: target.midX, y: target.midY)) } }
             ?? view.window?.screen ?? primary
-        let visible = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+        let visible = screen.visibleFrame.insetBy(dx: SettingsLayout.guideScreenMargin, dy: SettingsLayout.guideScreenMargin)
         let size = panel.frame.size
-        let outside = target.map { $0.maxX + 12 + size.width <= visible.maxX ? $0.maxX + 12 : $0.minX - 12 - size.width }
+        let gap = SettingsLayout.guideWindowGap
+        let outside = target.map { $0.maxX + gap + size.width <= visible.maxX ? $0.maxX + gap : $0.minX - gap - size.width }
         panel.setFrameOrigin(NSPoint(x: max(visible.minX, min(visible.maxX - size.width, outside ?? visible.maxX - size.width)),
                                     y: max(visible.minY, min(visible.maxY - size.height, (target?.maxY ?? visible.maxY) - size.height))))
     }
@@ -854,9 +856,9 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
         }
         popup.target = self
         popup.action = action
-        popup.controlSize = .regular
+        popup.controlSize = SettingsLayout.buttonControlSize
         popup.bezelStyle = .rounded
-        popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
+        popup.widthAnchor.constraint(greaterThanOrEqualToConstant: SettingsLayout.pickerMinimumWidth).isActive = true
         return popup
     }
 
@@ -955,7 +957,7 @@ private final class QuickStartRow: NSStackView {
         header.alignment = .left
         header.translatesAutoresizingMaskIntoConstraints = false
         chevron.contentTintColor = SettingsTheme.secondaryText
-        chevron.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
+        chevron.symbolConfiguration = SettingsTypography.disclosureSymbol
         chevron.setAccessibilityElement(false)
         chevron.translatesAutoresizingMaskIntoConstraints = false
         heading.addSubview(header)
@@ -973,14 +975,14 @@ private final class QuickStartRow: NSStackView {
         addArrangedSubview(body)
         NSLayoutConstraint.activate([
             heading.widthAnchor.constraint(equalTo: widthAnchor),
-            heading.heightAnchor.constraint(equalToConstant: 48),
+            heading.heightAnchor.constraint(equalToConstant: SettingsLayout.disclosureRowHeight),
             header.leadingAnchor.constraint(equalTo: heading.leadingAnchor, constant: SettingsLayout.listRowInset),
             header.trailingAnchor.constraint(equalTo: heading.trailingAnchor, constant: -SettingsLayout.listRowInset),
             header.topAnchor.constraint(equalTo: heading.topAnchor),
             header.bottomAnchor.constraint(equalTo: heading.bottomAnchor),
             chevron.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             chevron.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            chevron.widthAnchor.constraint(equalToConstant: 12),
+            chevron.widthAnchor.constraint(equalToConstant: SettingsLayout.disclosureIconWidth),
             body.widthAnchor.constraint(equalTo: widthAnchor),
             label.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: SettingsLayout.listRowInset),
             label.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -SettingsLayout.listRowInset),
@@ -1157,8 +1159,8 @@ final class AboutSettingsViewController: SettingsPageViewController {
         popup.target = self
         popup.action = #selector(changeUpdateFrequency(_:))
         popup.bezelStyle = .rounded
-        popup.controlSize = .regular
-        popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
+        popup.controlSize = SettingsLayout.buttonControlSize
+        popup.widthAnchor.constraint(greaterThanOrEqualToConstant: SettingsLayout.pickerMinimumWidth).isActive = true
         return popup
     }
 

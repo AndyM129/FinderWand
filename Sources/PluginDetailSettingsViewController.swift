@@ -52,11 +52,11 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
 
     override func headerIcon() -> NSImageView? {
         let icon = NSImageView(image: NSImage(systemSymbolName: "puzzlepiece.extension", accessibilityDescription: nil) ?? NSImage())
-        icon.symbolConfiguration = .init(pointSize: 22, weight: .medium)
+        icon.symbolConfiguration = SettingsTypography.pluginHeaderPlaceholderSymbol
         icon.contentTintColor = SettingsTheme.secondaryText
         icon.imageScaling = .scaleProportionallyUpOrDown
         PluginIconLoader.resolveImage(raw: plugin.metadata.iconUrl, pluginFolder: folder) { image in
-            if let image { icon.image = PluginIconLoader.rounded(image, side: 64) }
+            if let image { icon.image = PluginIconLoader.rounded(image, side: SettingsLayout.pluginHeaderIconRasterSize) }
         }
         return icon
     }
@@ -76,8 +76,8 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         let stack = NSStackView(views: [edit, reveal, more, toggle])
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 10
-        stack.setCustomSpacing(16, after: more)
+        stack.spacing = SettingsLayout.pluginHeaderActionGap
+        stack.setCustomSpacing(SettingsLayout.pluginHeaderTabsGap, after: more)
         updateEditButton()
         return stack
     }
@@ -87,13 +87,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         let button = NSButton(image: image, target: self, action: action)
         button.isBordered = false
         button.bezelStyle = .inline
-        button.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+        button.symbolConfiguration = SettingsTypography.pluginHeaderActionSymbol
         button.contentTintColor = SettingsTheme.sidebarText
         button.toolTip = tooltip
         button.setAccessibilityLabel(tooltip)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: 26).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        button.widthAnchor.constraint(equalToConstant: SettingsLayout.pluginHeaderActionSize).isActive = true
+        button.heightAnchor.constraint(equalToConstant: SettingsLayout.pluginHeaderActionSize).isActive = true
         return button
     }
 
@@ -113,9 +113,9 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         markdownPreview = nil
         content.spacing = 0
         addStretched(summary())
-        content.setCustomSpacing(Self.summaryToTabs, after: content.arrangedSubviews.last!)
+        content.setCustomSpacing(SettingsLayout.pluginSummaryToTabs, after: content.arrangedSubviews.last!)
         addStretched(tabBar())
-        content.setCustomSpacing(Self.tabsToContent, after: content.arrangedSubviews.last!)
+        content.setCustomSpacing(SettingsLayout.pluginTabsToContent, after: content.arrangedSubviews.last!)
         switch tab {
         case .overview: addOverview()
         case .readme: addDocument(fileName: "README.md", isScript: false)
@@ -163,9 +163,6 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     #endif
 
     /// 摘要与标签栏、标签栏与内容的间距，所有标签页统一使用
-    private static let summaryToTabs: CGFloat = 22
-    private static let tabsToContent: CGFloat = 16
-
     private func summary() -> NSView {
         let metadata = plugin.metadata
         let meta = SettingsLabel([metadata.version.map { "v\($0)" }, plugin.id, metadata.author].compactMap { $0 }.joined(separator: " · "))
@@ -176,7 +173,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         description.font = SettingsTypography.description
         description.textColor = SettingsTheme.descriptionText
         description.usesSingleLineMode = false
-        description.maximumNumberOfLines = 2
+        description.maximumNumberOfLines = SettingsLayout.rowDescriptionLines
         description.lineBreakMode = .byTruncatingTail
         description.cell?.wraps = true
         description.cell?.truncatesLastVisibleLine = true
@@ -191,8 +188,8 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         let stack = NSStackView(views: [meta, description, chipRow])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 8
-        stack.setCustomSpacing(12, after: description)
+        stack.spacing = SettingsLayout.pluginSummaryGap
+        stack.setCustomSpacing(SettingsLayout.pluginSummaryBadgeTop, after: description)
         // 三段都不允许被压缩：垂直空间不足时让外层滚动，而不是把摘要文字压成 0 高度
         for view in [meta, description] as [NSView] {
             view.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -201,29 +198,29 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         chipRow.translatesAutoresizingMaskIntoConstraints = false
         chipRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         description.translatesAutoresizingMaskIntoConstraints = false
-        // 描述与摘要同宽（不超过 620），保证换行宽度确定；否则首次布局时按较窄宽度折行，高度会被算错
+        // 描述与摘要同宽，保证换行宽度确定；否则首次布局时按较窄宽度折行，高度会被算错
         let fullWidth = description.widthAnchor.constraint(equalTo: stack.widthAnchor)
         fullWidth.priority = .defaultHigh
         fullWidth.isActive = true
-        description.widthAnchor.constraint(lessThanOrEqualToConstant: 620).isActive = true
+        description.widthAnchor.constraint(lessThanOrEqualToConstant: SettingsLayout.pluginDescriptionMaxWidth).isActive = true
         return stack
     }
 
     private func chip(_ text: String) -> NSView {
         let label = SettingsLabel(text)
-        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.font = SettingsTypography.metadata
         label.textColor = SettingsTheme.sidebarText
         label.translatesAutoresizingMaskIntoConstraints = false
         let box = NSView()
         box.wantsLayer = true
         box.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
-        box.layer?.cornerRadius = 9
+        box.layer?.cornerRadius = SettingsLayout.badgeRadius
         box.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(label)
         NSLayoutConstraint.activate([
-            box.heightAnchor.constraint(equalToConstant: 20),
-            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 9),
-            label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -9),
+            box.heightAnchor.constraint(equalToConstant: SettingsLayout.badgeHeight),
+            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: SettingsLayout.badgeInset),
+            label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -SettingsLayout.badgeInset),
             label.centerYAnchor.constraint(equalTo: box.centerYAnchor)
         ])
         return box
@@ -239,13 +236,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         bar.translatesAutoresizingMaskIntoConstraints = false
         bar.addSubview(selector)
         var constraints = [
-            bar.heightAnchor.constraint(equalToConstant: 28),
+            bar.heightAnchor.constraint(equalToConstant: SettingsLayout.editorToolbarHeight),
             selector.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             selector.centerYAnchor.constraint(equalTo: bar.centerYAnchor)
         ]
         if isEditing, tab != .overview {
             let status = SettingsLabel("")
-            status.font = .systemFont(ofSize: 11, weight: .medium)
+            status.font = SettingsTypography.metadata
             status.textColor = SettingsTheme.secondaryText
             status.translatesAutoresizingMaskIntoConstraints = false
             editorStatus = status
@@ -262,17 +259,17 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             if let format {
                 format.translatesAutoresizingMaskIntoConstraints = false
                 bar.addSubview(format)
-                constraints += [format.trailingAnchor.constraint(equalTo: revert.leadingAnchor, constant: -8),
+                constraints += [format.trailingAnchor.constraint(equalTo: revert.leadingAnchor, constant: -SettingsLayout.editorActionGap),
                                 format.centerYAnchor.constraint(equalTo: bar.centerYAnchor)]
             }
             constraints += [
                 save.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
                 save.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-                revert.trailingAnchor.constraint(equalTo: save.leadingAnchor, constant: -8),
+                revert.trailingAnchor.constraint(equalTo: save.leadingAnchor, constant: -SettingsLayout.editorActionGap),
                 revert.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-                status.trailingAnchor.constraint(equalTo: (format ?? revert).leadingAnchor, constant: -12),
+                status.trailingAnchor.constraint(equalTo: (format ?? revert).leadingAnchor, constant: -SettingsLayout.editorStatusGap),
                 status.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-                status.leadingAnchor.constraint(greaterThanOrEqualTo: selector.trailingAnchor, constant: 12)
+                status.leadingAnchor.constraint(greaterThanOrEqualTo: selector.trailingAnchor, constant: SettingsLayout.editorStatusGap)
             ]
         }
         NSLayoutConstraint.activate(constraints)
@@ -337,7 +334,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         valueView.setContentCompressionResistancePriority(.required, for: .vertical)
 
         let keyLabel = SettingsLabel(key)
-        keyLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        keyLabel.font = SettingsTypography.detailKey
         keyLabel.textColor = SettingsTheme.descriptionText
         keyLabel.translatesAutoresizingMaskIntoConstraints = false
         valueView.translatesAutoresizingMaskIntoConstraints = false
@@ -348,13 +345,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         row.addSubview(valueView)
         NSLayoutConstraint.activate([
             keyLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: SettingsLayout.listRowInset),
-            keyLabel.widthAnchor.constraint(equalToConstant: 120),
+            keyLabel.widthAnchor.constraint(equalToConstant: SettingsLayout.detailKeyWidth),
             keyLabel.firstBaselineAnchor.constraint(equalTo: valueView.firstBaselineAnchor),
-            valueView.leadingAnchor.constraint(equalTo: keyLabel.trailingAnchor, constant: 12),
+            valueView.leadingAnchor.constraint(equalTo: keyLabel.trailingAnchor, constant: SettingsLayout.detailKeyGap),
             valueView.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -SettingsLayout.listRowInset),
-            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: 9),
-            valueView.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -9),
-            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
+            valueView.topAnchor.constraint(equalTo: row.topAnchor, constant: SettingsLayout.detailValueVerticalInset),
+            valueView.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -SettingsLayout.detailValueVerticalInset),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: SettingsLayout.detailRowMinimumHeight)
         ])
         if let url {
             let link = NSButton(title: "", target: self, action: #selector(openLink(_:)))
@@ -399,7 +396,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         }
         if !isEditing {
             let attributed = isScript
-                ? ShellHighlighter.highlight(text, font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+                ? ShellHighlighter.highlight(text, font: SettingsTypography.code,
                                              baseColor: SettingsTheme.primaryText)
                 : MarkdownRenderer.render(text)
             addStretched(textPanel(attributed: attributed, editable: false))
@@ -424,7 +421,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         let panel = NSView()
         panel.wantsLayer = true
         panel.layer?.backgroundColor = SettingsTheme.cardBackground.cgColor
-        panel.layer?.cornerRadius = 16
+        panel.layer?.cornerRadius = SettingsLayout.cardRadius
         panel.translatesAutoresizingMaskIntoConstraints = false
 
         let text = AutoHeightTextView()
@@ -436,7 +433,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         text.isAutomaticQuoteSubstitutionEnabled = false
         text.isAutomaticDashSubstitutionEnabled = false
         text.isAutomaticTextReplacementEnabled = false
-        text.textContainerInset = NSSize(width: 18, height: 16)
+        text.textContainerInset = SettingsLayout.editorTextInset
         text.insertionPointColor = SettingsTheme.primaryText
         text.textStorage?.setAttributedString(attributed)
         text.typingAttributes = monospacedAttributes
@@ -451,13 +448,13 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
             text.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             text.topAnchor.constraint(equalTo: panel.topAnchor),
             text.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
-            panel.heightAnchor.constraint(greaterThanOrEqualToConstant: 120)
+            panel.heightAnchor.constraint(greaterThanOrEqualToConstant: SettingsLayout.editorMinimumHeight)
         ])
         return panel
     }
 
     private var monospacedAttributes: [NSAttributedString.Key: Any] {
-        [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+        [.font: SettingsTypography.code,
          .foregroundColor: SettingsTheme.primaryText]
     }
 
@@ -575,7 +572,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     private func highlightScriptEditor() {
         guard let editor, !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         let highlighted = ShellHighlighter.highlight(editor.string,
-            font: .monospacedSystemFont(ofSize: 12, weight: .regular), baseColor: SettingsTheme.primaryText)
+            font: SettingsTypography.code, baseColor: SettingsTheme.primaryText)
         let range = NSRange(location: 0, length: storage.length)
         storage.beginEditing()
         highlighted.enumerateAttributes(in: range) { attributes, range, _ in
@@ -694,7 +691,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         let uninstall = NSMenuItem(title: "卸载插件…", action: #selector(uninstall), keyEquivalent: "")
         uninstall.target = self
         menu.addItem(uninstall)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + SettingsLayout.editorMenuGap), in: sender)
     }
 
     @objc private func openLink(_ sender: NSButton) {
