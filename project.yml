@@ -33,6 +33,18 @@ targets:
     configFiles:
       Debug: Configs/Dev.xcconfig
       Release: Configs/Release.xcconfig
+    postBuildScripts:
+      - name: Embed Git commit
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          revision="$(/usr/bin/git -C "$SRCROOT" rev-parse --verify HEAD 2>/dev/null || true)"
+          resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          /bin/mkdir -p "$resources"
+          printf '%s\n' "$revision" > "$resources/FWGitRevision.txt"
+          if [ -n "$revision" ] && [ -n "$(/usr/bin/git --no-optional-locks -C "$SRCROOT" status --porcelain --untracked-files=normal)" ]; then
+            printf '%s\n' dirty >> "$resources/FWGitRevision.txt"
+          fi
     # 嵌入 Finder Sync 扩展（appex 放入 Contents/PlugIns）
     dependencies:
       - target: FinderWandSync

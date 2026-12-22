@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import CoreServices
+import Darwin
 import FinderSync
 import UserNotifications
 
@@ -99,26 +101,24 @@ class SettingsPageViewController: NSViewController {
             if !content.arrangedSubviews.isEmpty {
                 content.setCustomSpacing(24, after: content.arrangedSubviews.last!)
             }
+            let heading = NSView()
+            label.translatesAutoresizingMaskIntoConstraints = false
+            heading.addSubview(label)
+            content.addArrangedSubview(heading)
+            NSLayoutConstraint.activate([
+                heading.widthAnchor.constraint(equalTo: content.widthAnchor),
+                heading.heightAnchor.constraint(equalToConstant: 28),
+                label.leadingAnchor.constraint(equalTo: heading.leadingAnchor, constant: SettingsLayout.listRowInset),
+                label.topAnchor.constraint(equalTo: heading.topAnchor)
+            ])
             if let accessory {
-                let heading = NSView()
-                label.translatesAutoresizingMaskIntoConstraints = false
                 accessory.translatesAutoresizingMaskIntoConstraints = false
-                heading.addSubview(label)
                 heading.addSubview(accessory)
-                content.addArrangedSubview(heading)
                 NSLayoutConstraint.activate([
-                    heading.widthAnchor.constraint(equalTo: content.widthAnchor),
-                    label.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-                    label.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
                     accessory.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 8),
-                    accessory.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
-                    accessory.topAnchor.constraint(equalTo: heading.topAnchor),
-                    accessory.bottomAnchor.constraint(equalTo: heading.bottomAnchor)
+                    accessory.trailingAnchor.constraint(equalTo: heading.trailingAnchor, constant: -SettingsLayout.listRowInset),
+                    accessory.centerYAnchor.constraint(equalTo: label.centerYAnchor)
                 ])
-                content.setCustomSpacing(10, after: heading)
-            } else {
-                content.addArrangedSubview(label)
-                content.setCustomSpacing(10, after: label)
             }
         }
 
@@ -138,7 +138,7 @@ class SettingsPageViewController: NSViewController {
 
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
-                 subtitleLines: Int = 1, controlSpacing: CGFloat = 24,
+                 subtitleLines: Int = 1, subtitleLineSpacing: CGFloat = 0, controlSpacing: CGFloat = 24,
                  titleDetail: String? = nil, titleAccessory: NSView? = nil,
                  fillsCopyWidth: Bool = false, icon: NSImageView? = nil,
                  onClick: (() -> Void)? = nil) -> NSView {
@@ -185,6 +185,16 @@ class SettingsPageViewController: NSViewController {
             subtitleLabel.cell?.wraps = true
             subtitleLabel.cell?.isScrollable = false
         }
+        if subtitleLineSpacing > 0 {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = subtitleLineSpacing
+            paragraph.lineBreakMode = .byWordWrapping
+            subtitleLabel.attributedStringValue = NSAttributedString(string: subtitle, attributes: [
+                .font: NSFont.systemFont(ofSize: 13),
+                .foregroundColor: SettingsTheme.secondaryText,
+                .paragraphStyle: paragraph
+            ])
+        }
 
         let copy = NSStackView(views: [titleLine, subtitleLabel])
         copy.orientation = .vertical
@@ -194,7 +204,7 @@ class SettingsPageViewController: NSViewController {
         card.addSubview(copy)
 
         var constraints = [
-            copy.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
+            copy.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: SettingsLayout.listRowInset),
             copy.centerYAnchor.constraint(equalTo: card.centerYAnchor)
         ]
         if let icon {
@@ -202,7 +212,7 @@ class SettingsPageViewController: NSViewController {
             card.addSubview(icon)
             constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12)
             constraints += [
-                icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 22),
+                icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: SettingsLayout.listRowInset),
                 icon.centerYAnchor.constraint(equalTo: card.centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: 32),
                 icon.heightAnchor.constraint(equalToConstant: 32)
@@ -248,6 +258,28 @@ class SettingsPageViewController: NSViewController {
         row.translatesAutoresizingMaskIntoConstraints = false
         group.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+
+    func addSectionFooter(_ text: String) {
+        guard let group = currentGroup else { return }
+        let footer = NSView()
+        let label = SettingsLabel(text)
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = SettingsTheme.secondaryText
+        label.usesSingleLineMode = false
+        label.maximumNumberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        label.translatesAutoresizingMaskIntoConstraints = false
+        footer.addSubview(label)
+        content.addArrangedSubview(footer)
+        content.setCustomSpacing(8, after: group)
+        NSLayoutConstraint.activate([
+            footer.widthAnchor.constraint(equalTo: content.widthAnchor),
+            label.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: SettingsLayout.listRowInset),
+            label.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -SettingsLayout.listRowInset),
+            label.topAnchor.constraint(equalTo: footer.topAnchor),
+            label.bottomAnchor.constraint(equalTo: footer.bottomAnchor)
+        ])
     }
 
     private func addSeparatorLine(to group: NSStackView) {
@@ -303,6 +335,12 @@ class SettingsPageViewController: NSViewController {
         stack.orientation = .horizontal
         stack.spacing = 8
         return stack
+    }
+
+    func smallSwitch() -> NSSwitch {
+        let control = NSSwitch()
+        control.controlSize = .small
+        return control
     }
 
     func rebuild() {
@@ -366,9 +404,9 @@ private final class DottedAuthorButton: NSButton {
         let title = cell.titleRect(forBounds: bounds)
         let end = min(title.maxX, title.minX + attributedTitle.size().width)
         let y = isFlipped ? title.maxY - 0.5 : title.minY - 0.5
-        SettingsTheme.secondaryText.withAlphaComponent(0.55).setFill()
+        SettingsTheme.secondaryText.withAlphaComponent(0.34).setFill()
         for x in stride(from: title.minX + 0.5, to: end, by: 2.8) {
-            NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 1.2, height: 1.2)).fill()
+            NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 1, height: 1)).fill()
         }
     }
 }
@@ -416,6 +454,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
                     subtitle: metadata.pluginDescription ?? "未填写插件描述",
                     control: pluginSwitch(plugin),
                     subtitleLines: 2,
+                    subtitleLineSpacing: 3,
                     controlSpacing: 22,
                     titleDetail: compatibility,
                     titleAccessory: details,
@@ -435,7 +474,7 @@ final class PluginsSettingsViewController: SettingsPageViewController {
     }
 
     private func pluginSwitch(_ plugin: PluginService.InstalledPlugin) -> NSSwitch {
-        let toggle = NSSwitch()
+        let toggle = smallSwitch()
         toggle.state = plugin.metadata.enabled ? .on : .off
         toggle.target = self
         toggle.action = #selector(togglePlugin(_:))
@@ -542,55 +581,95 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
 
 final class PermissionsSettingsViewController: SettingsPageViewController {
-    private var notificationStatus = "检查中…"
+    private var finderExtensionAllowed: Bool?
+    private var automationAllowed: Bool?
+    private var fullDiskAccessAllowed: Bool?
+    private var notificationsAllowed: Bool?
+    private var refreshInProgress = false
     private var guide: NSPanel?
 
-    deinit { guide?.close() }
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        guide?.close()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshAfterReturning),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+    }
 
     override func viewWillAppear() {
         super.viewWillAppear()
-        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
-            DispatchQueue.main.async {
-                self?.notificationStatus = Self.notificationText(settings.authorizationStatus)
-                self?.rebuild()
-            }
-        }
+        recheck()
+    }
+
+    @objc private func refreshAfterReturning() {
+        if view.window?.isVisible == true { recheck() }
     }
 
     override func buildContent() {
-        addSection("系统权限")
-        addCard(title: "Finder 扩展", subtitle: FIFinderSyncController.isExtensionEnabled ? "已启用" : "未启用，右键菜单不会出现",
-                control: button("打开扩展设置", action: #selector(openExtensions)))
-        addCard(title: "辅助功能", subtitle: AXIsProcessTrusted() ? "已允许" : "未允许，Finder 原生重命名和 Option 工具栏点击不可用",
-                control: button("打开辅助功能设置", action: #selector(openAccessibility)))
-        addCard(title: "输入监控", subtitle: CGPreflightListenEventAccess() ? "已允许" : "未允许，无法拦截工具栏 Option 点击",
-                control: button("打开输入监控设置", action: #selector(openInputMonitoring)))
-        addCard(title: "通知", subtitle: notificationStatus, control: button("打开通知设置", action: #selector(openNotifications)))
-        addCard(title: "自动化", subtitle: "状态未知。用于控制 Finder 或终端，可前往系统设置核对。",
-                control: button("打开自动化设置", action: #selector(openAutomation)))
-        addCard(title: "完全磁盘访问", subtitle: "状态未知。插件需要访问受保护目录时，可前往系统设置核对。",
-                control: button("打开完全磁盘访问设置", action: #selector(openFullDiskAccess)))
-
-        addSection("状态检查")
-        addCard(title: "权限状态", subtitle: "在系统设置中修改权限后，重新检查以更新状态。",
-                control: button("重新检查", action: #selector(recheck)))
+        let refresh = symbolButton("arrow.clockwise", label: "刷新权限状态", action: #selector(recheck))
+        refresh.toolTip = refreshInProgress ? "正在检查授权状态" : "在系统设置中修改权限后，点击这里重新检查授权状态"
+        refresh.isEnabled = !refreshInProgress
+        addSection("系统权限", accessory: refresh)
+        addPermission("Finder 扩展", reason: "在 Finder 右键菜单中显示 FinderWand 插件。",
+                      allowed: finderExtensionAllowed, tooltip: "打开扩展设置", action: #selector(openExtensions))
+        addPermission("辅助功能", reason: "用于触发 Finder 原生重命名，以及处理工具栏按钮的 ⌥ 点击。",
+                      allowed: AXIsProcessTrusted(), tooltip: "打开辅助功能设置", action: #selector(openAccessibility))
+        addPermission("输入监控", reason: "用于识别并拦截 Finder 工具栏按钮的 ⌥ 点击。",
+                      allowed: CGPreflightListenEventAccess(), tooltip: "打开输入监控设置", action: #selector(openInputMonitoring))
+        addPermission("通知", reason: "用于提醒插件安装结果、执行失败和可用更新。",
+                      allowed: notificationsAllowed, tooltip: "打开通知设置", action: #selector(openNotifications))
+        addPermission("自动化", reason: "用于读取 Finder 窗口与选中项。终端自动化需在系统设置中单独核对。",
+                      allowed: automationAllowed, tooltip: "打开自动化设置", action: #selector(openAutomation))
+        addPermission("完全磁盘访问", reason: "供需要访问 macOS 受保护目录的插件使用。",
+                      allowed: fullDiskAccessAllowed, tooltip: "打开完全磁盘访问设置", action: #selector(openFullDiskAccess))
     }
 
-    private static func notificationText(_ status: UNAuthorizationStatus) -> String {
-        switch status {
-        case .authorized, .provisional, .ephemeral: return "已允许"
-        case .denied: return "已拒绝"
-        case .notDetermined: return "尚未请求"
-        @unknown default: return "状态未知"
-        }
+    private func addPermission(_ title: String, reason: String, allowed: Bool?, tooltip: String, action: Selector) {
+        let caption = allowed.map { $0 ? "已授权" : "去授权" } ?? (refreshInProgress ? "检查中…" : "去核对")
+        let control = button(caption, action: action)
+        if allowed == false { control.bezelColor = .controlAccentColor }
+        control.toolTip = tooltip
+        control.setAccessibilityLabel("\(title)，\(caption)")
+        addCard(title: title, subtitle: reason, control: control, fillsCopyWidth: true)
     }
 
-    @objc private func openExtensions() { FIFinderSyncController.showExtensionManagementInterface() }
+    @objc private func openExtensions() {
+        if #available(macOS 15, *),
+           let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension?extensionItems"),
+           NSWorkspace.shared.open(url) { return }
+        FIFinderSyncController.showExtensionManagementInterface()
+    }
     @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能") }
     @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控") }
     @objc private func openAutomation() { openPrivacy("Privacy_Automation") }
     @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles", guideTitle: "完全磁盘访问") }
-    @objc private func recheck() { viewWillAppear() }
+    @objc private func recheck() {
+        guard !refreshInProgress else { return }
+        refreshInProgress = true
+        rebuild()
+        Task { [weak self] in
+            async let notificationSettings = UNUserNotificationCenter.current().notificationSettings()
+            let (finderExtension, automation, fullDiskAccess) = await Task.detached(priority: .userInitiated) {
+                (SettingsPermissionChecks.finderExtension(), SettingsPermissionChecks.finderAutomation(),
+                 SettingsPermissionChecks.fullDiskAccess())
+            }.value
+            let notificationStatus = await notificationSettings.authorizationStatus
+            guard let self else { return }
+            self.finderExtensionAllowed = finderExtension
+            self.automationAllowed = automation
+            self.fullDiskAccessAllowed = fullDiskAccess
+            switch notificationStatus {
+            case .authorized, .provisional, .ephemeral: self.notificationsAllowed = true
+            case .denied, .notDetermined: self.notificationsAllowed = false
+            @unknown default: self.notificationsAllowed = nil
+            }
+            self.refreshInProgress = false
+            self.rebuild()
+        }
+    }
     @objc private func openNotifications() { open("x-apple.systempreferences:com.apple.Notifications-Settings.extension") }
 
     private func openPrivacy(_ anchor: String, guideTitle: String? = nil) {
@@ -662,6 +741,59 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     }
 }
 
+private enum SettingsPermissionChecks {
+    static func finderExtension() -> Bool? {
+        guard let extensionURL = Bundle.main.builtInPlugInsURL?.appendingPathComponent("FinderWandSync.appex"),
+              let identifier = Bundle(url: extensionURL)?.bundleIdentifier else { return nil }
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+        process.arguments = ["-m", "-A", "-D", "-v", "-p", "com.apple.FinderSync", "-i", identifier]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, let result = String(data: data, encoding: .utf8) else { return nil }
+        let expectedPath = extensionURL.resolvingSymlinksInPath().path
+        for line in result.split(whereSeparator: { $0.isNewline }) {
+            let columns = line.split(separator: Character(UnicodeScalar(9)))
+            guard let entry = columns.first, let path = columns.last, columns.count >= 4,
+                  URL(fileURLWithPath: String(path)).resolvingSymlinksInPath().path == expectedPath else { continue }
+            switch entry.first {
+            case "+": return true
+            case "-": return false
+            default: break
+            }
+        }
+        // 没有当前副本的明确选择记录时，系统 API 的正向结果仍可用于确认启用。
+        return FIFinderSyncController.isExtensionEnabled ? true : nil
+    }
+
+    static func finderAutomation() -> Bool? {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first != nil else { return nil }
+        let finder = NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder")
+        switch AEDeterminePermissionToAutomateTarget(finder.aeDesc, typeWildCard, typeWildCard, false) {
+        case noErr: return true
+        case OSStatus(errAEEventNotPermitted), OSStatus(errAEEventWouldRequireUserConsent): return false
+        default: return nil
+        }
+    }
+
+    static func fullDiskAccess() -> Bool? {
+        // 仅尝试打开受完全磁盘访问保护的目录句柄，不枚举目录，也不访问 TCC 数据库。
+        for component in ["Library/Safari", "Library/Mail"] {
+            let path = NSHomeDirectory() + "/" + component
+            if let directory = opendir(path) {
+                closedir(directory)
+                return true
+            }
+            if errno == EPERM { return false }
+        }
+        return nil
+    }
+}
+
 private final class PermissionGuideAppIcon: NSImageView, NSDraggingSource {
     private let appURL: URL
 
@@ -715,7 +847,7 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
                                values: AppSettings.logSegmentByteOptions,
                                selected: AppSettings.shared.logSegmentBytes,
                                action: #selector(changeSegmentSize(_:))))
-        addCard(title: "日志内容", subtitle: "日志可能包含路径、选中项和插件输出。FinderWand 不会自动上传日志。")
+        addSectionFooter("日志可能包含路径、选中项和插件输出。FinderWand 不会自动上传日志。")
 
         addSection("维护")
         addCard(title: "设置文件", subtitle: AppSettings.fileURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
@@ -810,13 +942,86 @@ final class AdvancedSettingsViewController: SettingsPageViewController {
     }
 }
 
+private final class QuickStartRow: NSStackView {
+    let header: NSButton
+    private let body: NSView
+    private let chevron = NSImageView()
+    var isExpanded: Bool { !body.isHidden }
+
+    init(title: String, detail: String, target: AnyObject, action: Selector) {
+        header = NSButton(title: title, target: target, action: action)
+        body = NSView()
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 0
+        detachesHiddenViews = true
+
+        let heading = NSView()
+        header.isBordered = false
+        header.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
+            .foregroundColor: SettingsTheme.primaryText
+        ])
+        header.alignment = .left
+        header.translatesAutoresizingMaskIntoConstraints = false
+        chevron.contentTintColor = SettingsTheme.secondaryText
+        chevron.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
+        chevron.setAccessibilityElement(false)
+        chevron.translatesAutoresizingMaskIntoConstraints = false
+        heading.addSubview(header)
+        heading.addSubview(chevron)
+        addArrangedSubview(heading)
+
+        let label = SettingsLabel(detail)
+        label.font = .systemFont(ofSize: 13)
+        label.textColor = SettingsTheme.secondaryText
+        label.usesSingleLineMode = false
+        label.maximumNumberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        label.translatesAutoresizingMaskIntoConstraints = false
+        body.addSubview(label)
+        addArrangedSubview(body)
+        NSLayoutConstraint.activate([
+            heading.widthAnchor.constraint(equalTo: widthAnchor),
+            heading.heightAnchor.constraint(equalToConstant: 48),
+            header.leadingAnchor.constraint(equalTo: heading.leadingAnchor, constant: SettingsLayout.listRowInset),
+            header.trailingAnchor.constraint(equalTo: heading.trailingAnchor, constant: -22),
+            header.topAnchor.constraint(equalTo: heading.topAnchor),
+            header.bottomAnchor.constraint(equalTo: heading.bottomAnchor),
+            chevron.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            chevron.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            chevron.widthAnchor.constraint(equalToConstant: 12),
+            body.widthAnchor.constraint(equalTo: widthAnchor),
+            label.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: SettingsLayout.listRowInset),
+            label.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -22),
+            label.topAnchor.constraint(equalTo: body.topAnchor),
+            label.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -16)
+        ])
+        setExpanded(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func setExpanded(_ expanded: Bool) {
+        guard expanded != isExpanded || chevron.image == nil else { return }
+        body.isHidden = !expanded
+        chevron.image = NSImage(systemSymbolName: expanded ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        header.setAccessibilityExpanded(expanded)
+    }
+}
+
 final class HelpSettingsViewController: SettingsPageViewController {
     var onShowDiagnostics: (() -> Void)?
+    private var quickStartRows: [QuickStartRow] = []
 
     override func buildContent() {
         addSection("快速上手")
-        for step in Self.quickStart {
-            addCard(title: step.0, subtitle: step.1, subtitleLines: 2)
+        quickStartRows = Self.quickStart.enumerated().map { index, step in
+            let row = QuickStartRow(title: step.0, detail: step.1, target: self, action: #selector(toggleQuickStart(_:)))
+            row.header.tag = index
+            addRow(row)
+            return row
         }
 
         addSection("帮助")
@@ -837,6 +1042,13 @@ final class HelpSettingsViewController: SettingsPageViewController {
 
         addCard(title: "崩溃与卡顿记录", subtitle: "\(pending) 条待反馈",
                 control: button("查看记录", action: #selector(showDiagnostics)))
+    }
+
+    @objc private func toggleQuickStart(_ sender: NSButton) {
+        let selected = quickStartRows[sender.tag]
+        let expand = !selected.isExpanded
+        for row in quickStartRows { row.setExpanded(row === selected && expand) }
+        view.needsLayout = true
     }
 
     @objc private func showDiagnostics() { onShowDiagnostics?() }
@@ -896,19 +1108,19 @@ final class AboutSettingsViewController: SettingsPageViewController {
     override func buildContent() {
         addSection("版本")
         addCard(title: "当前版本", subtitle: "\(AppInfo.displayVersion) · 渠道 \(AppInfo.channel)",
-                control: button("立即检查更新", action: #selector(checkUpdates)))
-        let automatic = NSSwitch()
+                control: button("检查更新", action: #selector(checkUpdates)))
+        let automatic = smallSwitch()
         automatic.state = AppSettings.shared.automaticUpdateChecks ? .on : .off
         automatic.target = self
         automatic.action = #selector(toggleAutomaticUpdates(_:))
         addCard(title: "自动检查更新", subtitle: "发现新版本时发送通知。开发构建不会自动检查。", control: automatic)
         addCard(title: "检查频率", subtitle: "仅在自动检查开启时生效。", control: updateFrequencyPopup())
-        let preview = NSSwitch()
+        let preview = smallSwitch()
         preview.state = AppSettings.shared.receivePreviewUpdates ? .on : .off
         preview.target = self
         preview.action = #selector(togglePreviewUpdates(_:))
         addCard(title: "接收预览版", subtitle: "正式版也会检查更新的预发布版本。", control: preview)
-        let autoInstall = NSSwitch()
+        let autoInstall = smallSwitch()
         autoInstall.state = AppSettings.shared.autoInstallUpdates ? .on : .off
         autoInstall.target = self
         autoInstall.action = #selector(toggleAutoInstall(_:))
@@ -919,7 +1131,7 @@ final class AboutSettingsViewController: SettingsPageViewController {
         }
         addCard(title: "发布说明", subtitle: AppInfo.releaseURL.absoluteString,
                 control: button("打开 Release", action: #selector(openRelease)))
-        addSection("开源")
+        addSection("开源许可")
         addCard(title: "源代码", subtitle: AppInfo.repositoryURL.absoluteString,
                 control: button("打开 GitHub", action: #selector(openRepository)))
         for item in OpenSourceLicenses.items {

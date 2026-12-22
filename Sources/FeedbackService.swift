@@ -3,8 +3,7 @@ import AppKit
 /// 意见与问题反馈：通过系统邮件客户端发送，问题反馈附带本机的崩溃与卡顿记录压缩包。
 /// 系统邮件服务只能请求打开草稿，无法确认邮件已发送。
 enum FeedbackService {
-    /// 反馈收件地址（与发布签名证书同一账号）
-    static let address = "andy_m129@163.com"
+    static let address = "andym129_hello@163.com"
 
     private static let reportedUntilKey = "FWFeedbackReportedUntil"
 
@@ -64,6 +63,15 @@ enum FeedbackService {
 
     private static func template(kind: String, attachmentNote: String?) -> String {
         let os = ProcessInfo.processInfo.operatingSystemVersionString
+        #if arch(arm64)
+        let architecture = "arm64"
+        #elseif arch(x86_64)
+        let architecture = "x86_64"
+        #else
+        let architecture = "未知"
+        #endif
+        let revision = AppInfo.gitRevision ?? "未知"
+        let buildChanges = AppInfo.hasUncommittedBuildChanges ? "（含未提交改动）" : ""
         var lines = [
             "【\(kind)】",
             "",
@@ -74,9 +82,15 @@ enum FeedbackService {
             "3. 期望结果：",
             "",
             "——",
-            "FinderWand \(AppInfo.displayVersion)",
-            "macOS \(os)"
+            "应用版本：FinderWand v\(AppInfo.shortVersion)",
+            "构建号：\(AppInfo.buildNumber ?? "未知")",
+            "构建渠道：\(AppInfo.channel)",
+            "Git SHA：\(revision)\(buildChanges)"
         ]
+        if !AppInfo.buildTimestamp.isEmpty { lines.append("构建时间：\(AppInfo.buildTimestamp)") }
+        if let tag = AppInfo.releaseTag { lines.append("发布标签：\(tag)") }
+        lines.append("macOS：\(os)")
+        lines.append("应用进程架构：\(architecture)")
         if let attachmentNote { lines.append(attachmentNote) }
         return lines.joined(separator: "\n")
     }

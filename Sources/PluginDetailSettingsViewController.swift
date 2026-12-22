@@ -66,7 +66,7 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
         editButton = edit
         let reveal = iconButton("folder", tooltip: "在 Finder 中显示", action: #selector(reveal))
         let more = iconButton("ellipsis.circle", tooltip: "更多操作", action: #selector(showMoreMenu(_:)))
-        let toggle = NSSwitch()
+        let toggle = smallSwitch()
         toggle.state = plugin.metadata.enabled ? .on : .off
         toggle.toolTip = plugin.metadata.enabled ? "已启用，点击停用" : "已停用，点击启用"
         toggle.setAccessibilityLabel("启用插件")

@@ -106,7 +106,7 @@ final class GeneralSettingsViewController: SettingsPageViewController {
 
     private func configureLoginSwitch() -> NSSwitch {
         loginSwitch.state = LoginItemManager.shared.isEnabled ? .on : .off
-        loginSwitch.controlSize = .regular
+        loginSwitch.controlSize = .small
         loginSwitch.target = self
         loginSwitch.action = #selector(changeLoginItem(_:))
         return loginSwitch

@@ -366,6 +366,8 @@ private final class SettingsSidebarItem: NSControl {
     let page: SettingsPage
     private let icon = NSImageView()
     private let label: NSTextField
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isHovered = false
     var isSelected = false { didSet { updateAppearance() } }
 
     init(page: SettingsPage) {
@@ -398,8 +400,28 @@ private final class SettingsSidebarItem: NSControl {
         sendAction(action, to: target)
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateAppearance()
+    }
+
     private func updateAppearance() {
-        layer?.backgroundColor = (isSelected ? SettingsTheme.sidebarSelection : .clear).cgColor
+        let background = isSelected ? SettingsTheme.sidebarSelection : (isHovered ? SettingsTheme.sidebarHover : .clear)
+        layer?.backgroundColor = background.cgColor
         let color = isSelected ? SettingsTheme.primaryText : SettingsTheme.sidebarText
         label.textColor = color
         icon.contentTintColor = color
@@ -520,6 +542,7 @@ enum SettingsTheme {
     static let mainBackground = NSColor(calibratedRed: 0.061, green: 0.061, blue: 0.070, alpha: 1)
     static let cardBackground = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 1)
     static let sidebarSelection = NSColor(calibratedRed: 0.075, green: 0.075, blue: 0.084, alpha: 1)
+    static let sidebarHover = NSColor(calibratedWhite: 1, alpha: 0.055)
     static let divider = NSColor(calibratedWhite: 1, alpha: 0.045)
     static let primaryText = NSColor(calibratedWhite: 0.94, alpha: 1)
     static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
@@ -530,6 +553,7 @@ enum SettingsLayout {
     static let headerFadeHeight: CGFloat = 40
     static let contentBottomInset: CGFloat = 34
     static let contentHorizontalInset: CGFloat = 34
+    static let listRowInset: CGFloat = 22
 }
 
 /// 固定在页头下方的渐变遮罩。内容列表滚动进入此区域时仍可辨认但会逐步淡出。
