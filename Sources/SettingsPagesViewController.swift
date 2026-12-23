@@ -722,6 +722,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         close.isBordered = false
         close.bezelStyle = .inline
         close.contentTintColor = .secondaryLabelColor
+        close.alphaValue = 0.65
         close.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: SettingsLayout.guideCloseSymbolSize, weight: .medium)
         close.setAccessibilityLabel("关闭引导")
         close.translatesAutoresizingMaskIntoConstraints = false
@@ -732,10 +733,10 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         arrow.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 24, weight: .medium)
         arrow.contentTintColor = .systemBlue
         arrow.translatesAutoresizingMaskIntoConstraints = false
-        let instruction = NSTextField(wrappingLabelWithString: toggleInstruction ?? "拖到上方列表，\n然后打开开关")
+        let instruction = NSTextField(wrappingLabelWithString: toggleInstruction ?? "拖到上方列表，然后打开开关")
         instruction.font = .systemFont(ofSize: 14, weight: .semibold)
         instruction.maximumNumberOfLines = 2
-        instruction.lineBreakMode = .byTruncatingTail
+        instruction.lineBreakMode = .byWordWrapping
         if usesDrag { instruction.toolTip = "也可点击「\(permission)」列表下方的「＋」手动添加。" }
         instruction.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(close)
