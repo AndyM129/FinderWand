@@ -27,6 +27,8 @@ enum SettingsTheme {
     static let pluginMetadataText = NSColor(srgbRed: 0.54, green: 0.54, blue: 0.54, alpha: 1)
     static let pluginReorderSurface = NSColor(calibratedWhite: 0.18, alpha: 1)
     static let authorUnderline = pluginMetadataText.withAlphaComponent(0.34)
+    // 已授权状态共用成功色，图标和文字在深色卡片上保持一致。
+    static let permissionGranted = NSColor.systemGreen
 
     static let codeKeyword = NSColor.systemPink
     static let codeVariable = NSColor.systemTeal
@@ -44,6 +46,7 @@ enum SettingsTypography {
     static let metadata = NSFont.systemFont(ofSize: 11, weight: .medium)
     static let pluginMetadata = NSFont.systemFont(ofSize: 11, weight: .regular)
     static let pathValue = NSFont.systemFont(ofSize: 13)
+    static let permissionGrantedTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
     static let detailKey = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     static let code = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
@@ -56,6 +59,7 @@ enum SettingsTypography {
     static let titlebarSymbol = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
     static let sidebarSymbol = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
     static let rowActionSymbol = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+    static let permissionGrantedSymbol = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
     static let pluginPlaceholderSymbol = NSImage.SymbolConfiguration(pointSize: 18, weight: .medium)
     static let pluginHeaderPlaceholderSymbol = NSImage.SymbolConfiguration(pointSize: 22, weight: .medium)
     static let pluginHeaderActionSymbol = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
@@ -128,6 +132,8 @@ enum SettingsLayout {
     static let pluginReorderHandleHeight = SettingsGrid.span(8)
     static let pluginReorderCornerRadius = SettingsGrid.span(2)
     static let listControlGap = SettingsGrid.span(4)
+    // 无边框状态向内收一格，让图标和文字整体对准权限操作列。
+    static let permissionGrantedTrailingInset = listRowInset + SettingsGrid.unit
     static let rowMetadataGap = SettingsGrid.unit + SettingsGrid.half
     static let rowDescriptionLines = 2
     /// 标题和描述之间按文字基线视觉留白，也用于侧栏应用名与副标题。

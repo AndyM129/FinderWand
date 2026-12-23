@@ -139,6 +139,7 @@ class SettingsPageViewController: NSViewController {
     @discardableResult
     func addCard(title: String, subtitle: String, control: NSView? = nil,
                  controlSpacing: CGFloat = SettingsLayout.listControlGap,
+                 controlTrailingInset: CGFloat = SettingsLayout.listRowInset,
                  titleDetail: String? = nil, titleAccessory: NSView? = nil,
                  icon: NSImageView? = nil,
                  onClick: (() -> Void)? = nil) -> NSView {
@@ -224,7 +225,8 @@ class SettingsPageViewController: NSViewController {
             card.addSubview(control)
             constraints += [
                 copy.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -controlSpacing),
-                control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -SettingsLayout.listRowInset),
+                control.trailingAnchor.constraint(equalTo: card.trailingAnchor,
+                                                  constant: -controlTrailingInset),
                 control.centerYAnchor.constraint(equalTo: card.centerYAnchor)
             ]
         } else {
@@ -911,10 +913,24 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     private func addPermission(_ title: String, reason: String, allowed: Bool?, tooltip: String, action: Selector) {
         let caption = allowed.map { $0 ? "已授权" : "去授权" } ?? (refreshInProgress ? "检查中…" : "去核对")
         let control = button(caption, action: action)
-        if allowed == false { control.bezelColor = .controlAccentColor }
+        if allowed == true {
+            let tint = SettingsTheme.permissionGranted
+            control.isBordered = false
+            control.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+            control.imagePosition = .imageLeading
+            control.symbolConfiguration = SettingsTypography.permissionGrantedSymbol
+            control.contentTintColor = tint
+            control.attributedTitle = NSAttributedString(string: caption, attributes: [
+                .font: SettingsTypography.permissionGrantedTitle,
+                .foregroundColor: tint
+            ])
+        } else if allowed == false {
+            control.bezelColor = .controlAccentColor
+        }
         control.toolTip = tooltip
         control.setAccessibilityLabel("\(title)，\(caption)")
-        addCard(title: title, subtitle: reason, control: control)
+        let trailingInset = allowed == true ? SettingsLayout.permissionGrantedTrailingInset : SettingsLayout.listRowInset
+        addCard(title: title, subtitle: reason, control: control, controlTrailingInset: trailingInset)
     }
 
     @objc private func openExtensions() {
