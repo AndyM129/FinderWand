@@ -751,17 +751,17 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
             appPill.setContentCompressionResistancePriority(.required, for: .horizontal)
             surface.addSubview(appPill)
             NSLayoutConstraint.activate([
-                appPill.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guidePillTrailingInset),
+                appPill.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guidePillOuterInset),
                 appPill.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
                 appPill.widthAnchor.constraint(equalToConstant: appPill.preferredWidth),
                 appPill.heightAnchor.constraint(equalToConstant: SettingsLayout.guidePillHeight)
             ])
             instructionTrailing = instruction.trailingAnchor.constraint(equalTo: appPill.leadingAnchor, constant: -gap)
         } else {
-            instructionTrailing = instruction.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guidePillTrailingInset)
+            instructionTrailing = instruction.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset)
         }
         NSLayoutConstraint.activate([
-            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guideCloseTrailingInset),
+            close.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: SettingsLayout.guideCloseLeadingInset),
             close.topAnchor.constraint(equalTo: surface.topAnchor, constant: SettingsLayout.guideCloseTopInset),
             close.widthAnchor.constraint(equalToConstant: SettingsLayout.guideCloseSize),
             close.heightAnchor.constraint(equalTo: close.widthAnchor),
