@@ -631,8 +631,17 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         closeGuide()
         if #available(macOS 15, *),
            let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension?extensionItems"),
-           NSWorkspace.shared.open(url) { return }
+           NSWorkspace.shared.open(url) {
+            showExtensionGuide()
+            return
+        }
         FIFinderSyncController.showExtensionManagementInterface()
+        showExtensionGuide()
+    }
+
+    private func showExtensionGuide() {
+        let appName = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
+        showGuide(for: "Finder 扩展", toggleInstruction: "在上方找到「Finder 扩展」，开启 \(appName)")
     }
     @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能") }
     @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控") }
@@ -680,10 +689,12 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         return false
     }
 
-    private func showGuide(for permission: String) {
-        guideTimer?.invalidate()
-        guide?.close()
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: SettingsLayout.guideSize),
+    private func showGuide(for permission: String, toggleInstruction: String? = nil) {
+        closeGuide()
+        let usesDrag = toggleInstruction == nil
+        var size = SettingsLayout.guideSize
+        if !usesDrag { size.height = 72 }
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
@@ -725,37 +736,43 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
 
         let appURL = Bundle.main.bundleURL
         let appName = appURL.deletingPathExtension().lastPathComponent
-        let appPill = PermissionGuideAppTile(appURL: appURL, appName: appName)
-        appPill.translatesAutoresizingMaskIntoConstraints = false
         let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: nil) ?? NSImage())
         arrow.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 24, weight: .medium)
         arrow.contentTintColor = .systemBlue
         arrow.translatesAutoresizingMaskIntoConstraints = false
-        let instruction = NSTextField(labelWithString: "把 \(appName) 拖到上方列表，然后打开开关")
+        let instruction = NSTextField(wrappingLabelWithString: toggleInstruction ?? "把 \(appName) 拖到上方列表，然后打开开关")
         instruction.font = .systemFont(ofSize: 14, weight: .semibold)
+        instruction.maximumNumberOfLines = usesDrag ? 1 : 2
         instruction.lineBreakMode = .byTruncatingTail
-        instruction.toolTip = "也可点击「\(permission)」列表下方的「＋」手动添加。"
+        if usesDrag { instruction.toolTip = "也可点击「\(permission)」列表下方的「＋」手动添加。" }
         instruction.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(close)
         surface.addSubview(arrow)
         surface.addSubview(instruction)
-        surface.addSubview(appPill)
         NSLayoutConstraint.activate([
             close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12),
             close.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 24),
             close.heightAnchor.constraint(equalToConstant: 24),
             arrow.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 16),
-            arrow.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12),
+            usesDrag ? arrow.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12)
+                     : arrow.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
             arrow.widthAnchor.constraint(equalToConstant: 24),
             arrow.heightAnchor.constraint(equalToConstant: 24),
             instruction.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 10),
-            instruction.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -10),
-            instruction.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
-            appPill.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20),
-            appPill.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
-            appPill.heightAnchor.constraint(equalToConstant: SettingsLayout.guidePillHeight)
+            instruction.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -10),
+            instruction.centerYAnchor.constraint(equalTo: arrow.centerYAnchor)
         ])
+        if usesDrag {
+            let appPill = PermissionGuideAppTile(appURL: appURL, appName: appName)
+            appPill.translatesAutoresizingMaskIntoConstraints = false
+            surface.addSubview(appPill)
+            NSLayoutConstraint.activate([
+                appPill.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20),
+                appPill.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
+                appPill.heightAnchor.constraint(equalToConstant: SettingsLayout.guidePillHeight)
+            ])
+        }
         guide = panel
 
         // 系统设置冷启动时可能尚未出现窗口。引导只在系统设置位于前台且窗口可见时驻留。
@@ -799,7 +816,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
             < $1.frame.intersection(target).width * $1.frame.intersection(target).height } ?? primary
         let visible = screen.visibleFrame.insetBy(dx: SettingsLayout.guideScreenMargin, dy: SettingsLayout.guideScreenMargin)
         let host = target.intersection(visible)
-        let height = SettingsLayout.guideSize.height
+        let height = panel.frame.height
         guard host.width >= 260, host.height >= height + SettingsLayout.guideBottomInset else { return false }
         let width = min(SettingsLayout.guideSize.width, max(260, floor(host.width * 0.72)))
         let frame = NSRect(x: host.midX - width / 2, y: host.minY + SettingsLayout.guideBottomInset,
