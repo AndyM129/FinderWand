@@ -141,6 +141,7 @@ class SettingsPageViewController: NSViewController {
                  controlSpacing: CGFloat = SettingsLayout.listControlGap,
                  titleDetail: String? = nil, titleAccessory: NSView? = nil,
                  icon: NSImageView? = nil,
+                 leadingAccessoryWidth: CGFloat = 0,
                  onClick: (() -> Void)? = nil) -> NSView {
         if currentGroup == nil { addSection("") }
         guard let group = currentGroup else { return NSView() }
@@ -207,9 +208,11 @@ class SettingsPageViewController: NSViewController {
         if let icon {
             icon.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(icon)
-            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsLayout.listRowIconGap)
+            let iconLeading = SettingsLayout.listRowInset + leadingAccessoryWidth
+            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor,
+                                                            constant: SettingsLayout.listRowIconGap)
             constraints += [
-                icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: SettingsLayout.listRowInset),
+                icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: iconLeading),
                 icon.centerYAnchor.constraint(equalTo: card.centerYAnchor),
                 icon.widthAnchor.constraint(equalToConstant: SettingsLayout.listRowIconSize),
                 icon.heightAnchor.constraint(equalToConstant: SettingsLayout.listRowIconSize)
@@ -374,7 +377,7 @@ private final class SettingsCardView: NSView {
 
     var isReorderActive: Bool {
         get { reorderHandle?.isHidden == false }
-        set { reorderHandle?.isHidden = !newValue }
+        set { reorderHandle?.isHidden = false }
     }
 
     func resetReorderAppearance() {
@@ -388,7 +391,7 @@ private final class SettingsCardView: NSView {
         layer?.backgroundColor = nil
         layer?.borderWidth = 0
         layer?.borderColor = nil
-        isReorderActive = false
+        reorderHandle?.isHidden = false
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -528,7 +531,9 @@ final class PluginsSettingsViewController: SettingsPageViewController {
                            control: pluginSwitch(plugin),
                            titleDetail: compatibility,
                            titleAccessory: details,
-                           icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
+                           icon: pluginIcon(plugin),
+                           leadingAccessoryWidth: SettingsLayout.pluginReorderHandleSize
+                               + SettingsLayout.pluginReorderHandleGap) { [weak self] in self?.onSelectPlugin(plugin) }
         guard let card = card as? SettingsCardView else { return }
         pluginCards[plugin.id] = card
         card.wireDragCallbacks(
@@ -631,9 +636,9 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         if AppSettings.shared.setContextMenuPluginOrder(order) {
             pluginOrder = order
             layoutPluginCards(order: order)
-            applyPluginOrder(order)
             // 配置写回成功后广播变更，让设置页其他订阅者同步刷新。
             NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: nil)
+            applyPluginOrder(order)
         } else {
             layoutPluginCards(order: pluginOrder)
             showPluginError("无法保存插件排序", detail: AppSettings.fileURL.path)
@@ -657,7 +662,6 @@ final class PluginsSettingsViewController: SettingsPageViewController {
                 card.translatesAutoresizingMaskIntoConstraints = false
             }
             self.resetPluginReorderState()
-            self.rebuild()
         })
     }
 

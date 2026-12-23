@@ -39,7 +39,7 @@ enum PluginReorderSession {
 }
 
 /// 插件列表左侧的拖拽手柄。鼠标移动到列表其他行时，由设置页统一更新插入指示器。
-final class PluginReorderHandle: NSButton {
+final class PluginReorderHandle: NSView {
     var pluginID: String?
     var onDragStarted: ((String, NSPoint) -> Void)?
     var onDragChanged: ((NSPoint) -> Void)?
@@ -48,21 +48,37 @@ final class PluginReorderHandle: NSButton {
     private var dragStartLocation: NSPoint = .zero
     private var isDragging = false
     private let dragThreshold: CGFloat = 3
+    private var handleImage = NSImage()
+    private lazy var panRecognizer = NSPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
 
     init() {
         super.init(frame: .zero)
-        image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "拖动排序")
-        symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        imagePosition = .imageOnly
-        isBordered = false
-        contentTintColor = .secondaryLabelColor
+        handleImage = NSImage(systemSymbolName: "line.3.horizontal",
+                              accessibilityDescription: "拖动排序")?.withSymbolConfiguration(
+                                NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)) ?? NSImage()
         toolTip = "拖动排序"
+        setAccessibilityElement(true)
         setAccessibilityLabel("拖动排序")
+        setAccessibilityRole(.button)
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 24),
             heightAnchor.constraint(equalToConstant: 24)
         ])
+        addGestureRecognizer(panRecognizer)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        NSGraphicsContext.saveGraphicsState()
+        NSColor.secondaryLabelColor.set()
+        let size = handleImage.size
+        handleImage.draw(in: NSRect(x: (bounds.width - size.width) / 2,
+                                    y: (bounds.height - size.height) / 2,
+                                    width: size.width,
+                                    height: size.height),
+                         from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     required init?(coder: NSCoder) {
@@ -74,7 +90,29 @@ final class PluginReorderHandle: NSButton {
         isDragging = false
     }
 
+    @objc private func handlePan(_ recognizer: NSPanGestureRecognizer) {
+        let location = recognizer.location(in: nil)
+        switch recognizer.state {
+        case .began:
+            isDragging = true
+            if let pluginID { onDragStarted?(pluginID, location) }
+            onDragChanged?(location)
+        case .changed:
+            guard isDragging else { return }
+            onDragChanged?(location)
+        case .ended, .cancelled, .failed:
+            if isDragging { onDragEnded?(location) }
+            isDragging = false
+        default:
+            break
+        }
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        processDrag(event)
+    }
+
+    private func processDrag(_ event: NSEvent) {
         let location = convert(event.locationInWindow, from: nil)
         if !isDragging {
             guard abs(location.x - dragStartLocation.x) > dragThreshold
