@@ -195,7 +195,14 @@ enum SettingsLayout {
     static let guideContentInset = SettingsGrid.span(4)
     static let guideRowGap = SettingsGrid.span(3)
     static let guideControlSize = SettingsGrid.span(6)
+    static let guideCloseSize = SettingsGrid.span(4)
+    static let guideCloseSymbolSize = SettingsGrid.span(2) + SettingsGrid.half
+    static let guideCloseTopInset = SettingsGrid.span(1)
+    static let guideCloseTrailingInset = SettingsGrid.span(2)
     static let guidePillInset = SettingsGrid.span(3)
+    static let guidePillTrailingInset = guideCloseSize + guideCloseTrailingInset
+    // 系统设置的侧栏与列表外边距，按当前窗口实测位置取整到栅格。
+    static let guideListLeadingInset = SettingsGrid.span(61)
     static let guideTrailingInset = SettingsGrid.span(5)
     static let guideAppIconSize = SettingsGrid.span(6)
     static let guideAppGap = SettingsGrid.span(2)
@@ -210,9 +217,8 @@ enum SettingsLayout {
         return SettingsGrid.span(ceil(width / SettingsGrid.unit))
     }
 
-    static func guideWidth(availableWidth: CGFloat, hostWidth: CGFloat) -> CGFloat {
-        let width = min(guideSize.width, availableWidth, max(guideMinimumWidth, hostWidth * 0.66))
-        return SettingsGrid.span(floor(width / SettingsGrid.unit))
+    static func guideWidth(availableWidth: CGFloat) -> CGFloat {
+        SettingsGrid.span(floor(availableWidth / SettingsGrid.unit))
     }
 }
 

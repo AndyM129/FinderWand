@@ -722,7 +722,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         close.isBordered = false
         close.bezelStyle = .inline
         close.contentTintColor = .secondaryLabelColor
-        close.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        close.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: SettingsLayout.guideCloseSymbolSize, weight: .medium)
         close.setAccessibilityLabel("关闭引导")
         close.translatesAutoresizingMaskIntoConstraints = false
 
@@ -744,31 +744,33 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         let inset = SettingsLayout.guideContentInset
         let gap = SettingsLayout.guideRowGap
         let controlSize = SettingsLayout.guideControlSize
-        var trailingControl: NSView = close
+        let instructionTrailing: NSLayoutConstraint
         if usesDrag {
             let appPill = PermissionGuideAppTile(appURL: appURL, appName: appName)
             appPill.translatesAutoresizingMaskIntoConstraints = false
             appPill.setContentCompressionResistancePriority(.required, for: .horizontal)
             surface.addSubview(appPill)
             NSLayoutConstraint.activate([
-                appPill.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -gap),
+                appPill.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guidePillTrailingInset),
                 appPill.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
                 appPill.widthAnchor.constraint(equalToConstant: appPill.preferredWidth),
                 appPill.heightAnchor.constraint(equalToConstant: SettingsLayout.guidePillHeight)
             ])
-            trailingControl = appPill
+            instructionTrailing = instruction.trailingAnchor.constraint(equalTo: appPill.leadingAnchor, constant: -gap)
+        } else {
+            instructionTrailing = instruction.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guidePillTrailingInset)
         }
         NSLayoutConstraint.activate([
-            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset),
-            close.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: controlSize),
+            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -SettingsLayout.guideCloseTrailingInset),
+            close.topAnchor.constraint(equalTo: surface.topAnchor, constant: SettingsLayout.guideCloseTopInset),
+            close.widthAnchor.constraint(equalToConstant: SettingsLayout.guideCloseSize),
             close.heightAnchor.constraint(equalTo: close.widthAnchor),
             arrow.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
             arrow.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
             arrow.widthAnchor.constraint(equalToConstant: controlSize),
             arrow.heightAnchor.constraint(equalTo: arrow.widthAnchor),
             instruction.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: gap),
-            instruction.trailingAnchor.constraint(equalTo: trailingControl.leadingAnchor, constant: -gap),
+            instructionTrailing,
             instruction.centerYAnchor.constraint(equalTo: surface.centerYAnchor)
         ])
         guide = panel
@@ -815,12 +817,14 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         let visible = screen.visibleFrame.insetBy(dx: SettingsLayout.guideScreenMargin, dy: SettingsLayout.guideScreenMargin)
         let host = target.intersection(visible)
         let height = panel.frame.height
-        let trailingInset = SettingsLayout.guideTrailingInset
-        let availableWidth = host.width - 2 * trailingInset
-        let minimumWidth = SettingsLayout.guideMinimumWidth
-        guard availableWidth >= minimumWidth, host.height >= height + SettingsLayout.guideBottomInset else { return false }
-        let width = SettingsLayout.guideWidth(availableWidth: availableWidth, hostWidth: host.width)
-        let frame = NSRect(x: host.maxX - trailingInset - width, y: host.minY + SettingsLayout.guideBottomInset,
+        let trailing = min(host.maxX, target.maxX - SettingsLayout.guideTrailingInset)
+        let listLeading = target.minX + SettingsLayout.guideListLeadingInset
+        // 列表区域过窄时，向左借空间保留说明和拖拽胶囊。
+        let leading = max(host.minX, min(listLeading, trailing - SettingsLayout.guideMinimumWidth))
+        let width = SettingsLayout.guideWidth(availableWidth: trailing - leading)
+        guard width >= SettingsLayout.guideMinimumWidth,
+              host.height >= height + SettingsLayout.guideBottomInset else { return false }
+        let frame = NSRect(x: leading, y: host.minY + SettingsLayout.guideBottomInset,
                            width: width, height: height).integral
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         return true
