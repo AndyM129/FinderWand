@@ -734,6 +734,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         arrow.contentTintColor = .systemBlue
         arrow.translatesAutoresizingMaskIntoConstraints = false
         let instruction = NSTextField(wrappingLabelWithString: toggleInstruction ?? "拖到上方列表，然后打开开关")
+        instruction.isSelectable = false
         instruction.font = .systemFont(ofSize: 14, weight: .semibold)
         instruction.maximumNumberOfLines = 2
         instruction.lineBreakMode = .byWordWrapping
