@@ -25,6 +25,7 @@ enum SettingsTheme {
     static let sidebarText = NSColor(calibratedWhite: 0.84, alpha: 1)
     static let secondaryText = NSColor(calibratedWhite: 0.57, alpha: 1)
     static let pluginMetadataText = NSColor(srgbRed: 0.54, green: 0.54, blue: 0.54, alpha: 1)
+    static let pluginReorderSurface = NSColor(calibratedWhite: 0.18, alpha: 1)
     static let authorUnderline = pluginMetadataText.withAlphaComponent(0.34)
 
     static let codeKeyword = NSColor.systemPink
@@ -60,6 +61,7 @@ enum SettingsTypography {
     static let pluginHeaderActionSymbol = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
     static let authorSymbol = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
     static let metadataSymbol = NSImage.SymbolConfiguration(pointSize: 10, weight: .regular)
+    static let pluginReorderSymbol = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
     static let disclosureSymbol = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
 }
 
@@ -122,6 +124,9 @@ enum SettingsLayout {
     static let listRowVerticalInset = SettingsGrid.span(3)
     static let listRowIconSize = SettingsGrid.span(8)
     static let listRowIconGap = SettingsGrid.span(3)
+    // 把手的命中区域放在原有左侧留白内，图标位置保持不变。
+    static let pluginReorderHandleHeight = SettingsGrid.span(8)
+    static let pluginReorderCornerRadius = SettingsGrid.span(2)
     static let listControlGap = SettingsGrid.span(4)
     static let rowMetadataGap = SettingsGrid.unit + SettingsGrid.half
     static let rowDescriptionLines = 2
@@ -224,6 +229,7 @@ enum SettingsLayout {
 
 /// 边栏与标题栏历史按钮共用一次布局过渡。
 enum SettingsMotion {
+    static let pluginReorderDuration: TimeInterval = 0.2
     static let sidebarDuration: TimeInterval = 0.25
     static let sidebarTiming = CAMediaTimingFunction(name: .easeInEaseOut)
 }

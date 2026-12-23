@@ -43,6 +43,8 @@ FinderWand（访达的魔杖）是一款 macOS 菜单栏 App，在 Finder 右键
 
 在任意目录或选中若干文件后呼出 Finder 右键菜单，即可看到各已启用插件生成的菜单项。当前目录与选中项会传入插件脚本，插件可据此决定显示哪些项。
 
+各插件一级菜单的显示顺序可在「设置 → 插件」中拖拽调整。顺序保存为 `settings.json` 的 `contextMenuPluginOrder` 数组（元素为插件 id）；未列入该数组的插件按 id 升序排在末尾。
+
 ## 4.3、配置
 
 App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
@@ -61,6 +63,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
 | --- | --- | --- |
 | `terminalApp` | `terminal` | 菜单栏「终端应用」的选择；可选 `terminal` / `iterm`，未安装或非法值自动回退系统「终端」 |
 | `pluginsDirectory` | `~/.config/FinderWandPlugins` | 插件目录，支持 `~` 开头或绝对路径；相对路径视为非法并回退默认值 |
+| `contextMenuPluginOrder` | `[]` | Finder 右键菜单中插件一级菜单的 id 顺序；未列出的插件按 id 升序追加到末尾 |
 
 - 配置目录与插件目录是否纳入版本管理由用户自行决定，App 不初始化 git 仓库。
 - 修改 `settings.json` 后重启 App 生效（App 启动时读取一次）；在菜单栏切换「终端应用」会立即写回文件。

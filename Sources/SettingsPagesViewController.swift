@@ -8,7 +8,7 @@ import UserNotifications
 /// 设置页通用卡片布局。各页面只描述内容和动作，避免重复实现视觉规范。
 class SettingsPageViewController: NSViewController {
     let content = NSStackView()
-    private var currentGroup: NSStackView?
+    fileprivate private(set) var currentGroup: NSStackView?
     private var didSetInitialScrollPosition = false
 
     override func loadView() {
@@ -207,7 +207,8 @@ class SettingsPageViewController: NSViewController {
         if let icon {
             icon.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(icon)
-            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SettingsLayout.listRowIconGap)
+            constraints[0] = copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor,
+                                                            constant: SettingsLayout.listRowIconGap)
             constraints += [
                 icon.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: SettingsLayout.listRowInset),
                 icon.centerYAnchor.constraint(equalTo: card.centerYAnchor),
@@ -347,16 +348,75 @@ private final class FlippedView: NSView {
 
 private final class SettingsCardView: NSView {
     var onClick: (() -> Void)?
+    private(set) var reorderHandle: PluginReorderHandle?
+
+    func installReorderHandle(_ handle: PluginReorderHandle) {
+        reorderHandle = handle
+        handle.showsGrip = false
+        addSubview(handle)
+        handle.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            handle.leadingAnchor.constraint(equalTo: leadingAnchor),
+            handle.centerYAnchor.constraint(equalTo: centerYAnchor),
+            handle.widthAnchor.constraint(equalToConstant: SettingsLayout.listRowInset),
+            handle.heightAnchor.constraint(equalToConstant: SettingsLayout.pluginReorderHandleHeight)
+        ])
+    }
+
+    func liftForReorder() {
+        wantsLayer = true
+        layer?.zPosition = 1
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.35
+        layer?.shadowRadius = 8
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        layer?.cornerRadius = SettingsLayout.pluginReorderCornerRadius
+        layer?.backgroundColor = SettingsTheme.pluginReorderSurface.cgColor
+    }
+
+    func lowerAfterReorder() {
+        layer?.zPosition = 0
+        layer?.shadowOpacity = 0
+        layer?.cornerRadius = 0
+        layer?.backgroundColor = nil
+    }
+
+    /// 拖拽结束时让浮起态和普通行态同步淡出，避免松手瞬间闪回。
+    func animateReleaseAppearance() {
+        guard let layer else { return }
+        let duration = SettingsMotion.pluginReorderDuration
+        let shadow = CABasicAnimation(keyPath: "shadowOpacity")
+        shadow.fromValue = layer.presentation()?.shadowOpacity ?? layer.shadowOpacity
+        shadow.toValue = 0
+        shadow.duration = duration
+        shadow.timingFunction = SettingsMotion.sidebarTiming
+        layer.add(shadow, forKey: "pluginReorderReleaseShadow")
+
+        let radius = CABasicAnimation(keyPath: "cornerRadius")
+        radius.fromValue = layer.presentation()?.cornerRadius ?? layer.cornerRadius
+        radius.toValue = 0
+        radius.duration = duration
+        radius.timingFunction = SettingsMotion.sidebarTiming
+        layer.add(radius, forKey: "pluginReorderReleaseRadius")
+    }
 
     override func mouseUp(with event: NSEvent) {
         guard onClick != nil else { return super.mouseUp(with: event) }
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return }
+        if let handle = reorderHandle, handle.frame.contains(point) {
+            return
+        }
         onClick?()
     }
 
     override func resetCursorRects() {
-        if onClick != nil { addCursorRect(bounds, cursor: .pointingHand) }
+        guard onClick != nil else { return }
+        var body = bounds
+        if let handle = reorderHandle {
+            body = body.divided(atDistance: handle.frame.maxX - bounds.minX, from: .minXEdge).remainder
+        }
+        addCursorRect(body, cursor: .arrow)
     }
 }
 
@@ -405,12 +465,27 @@ private final class DottedAuthorButton: NSButton {
 final class PluginsSettingsViewController: SettingsPageViewController {
     private let actions: SettingsActions
     private let onSelectPlugin: (PluginService.InstalledPlugin) -> Void
+    private var pluginCards: [String: SettingsCardView] = [:]
+    private var pluginOrder: [String] = []
+    private var drag: ReorderDrag?
+    private var hoverArea: NSTrackingArea?
+    private weak var visibleGrip: PluginReorderHandle?
+    private var refreshPending = false
+
+    private struct ReorderDrag {
+        let id: String
+        let source: Int
+        let rowCenters: [CGFloat]
+        let grabY: CGFloat
+        var slot: Int
+        var settling = false
+    }
 
     init(actions: SettingsActions, onSelectPlugin: @escaping (PluginService.InstalledPlugin) -> Void) {
         self.actions = actions
         self.onSelectPlugin = onSelectPlugin
         super.init(nibName: nil, bundle: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
+        NotificationCenter.default.addObserver(self, selector: #selector(pluginsChanged(_:)),
                                                name: MenuBarController.pluginsDidChangeNotification, object: nil)
     }
 
@@ -418,8 +493,69 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        if let hoverArea { pluginDocument?.removeTrackingArea(hoverArea) }
+        hoverArea = nil
+        showGrip(nil)
+        if drag != nil { rebuild() }
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard let document = pluginDocument, hoverArea == nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
+                                  owner: self, userInfo: nil)
+        document.addTrackingArea(area)
+        hoverArea = area
+        updateGrip(at: view.window?.mouseLocationOutsideOfEventStream)
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateGrip(at: event.locationInWindow) }
+    override func mouseMoved(with event: NSEvent) { updateGrip(at: event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) {
+        if drag == nil { showGrip(nil) }
+    }
+
+    private func showGrip(_ handle: PluginReorderHandle?) {
+        guard visibleGrip !== handle else { return }
+        visibleGrip?.showsGrip = false
+        visibleGrip = handle
+        handle?.showsGrip = true
+    }
+
+    /// 在文档坐标中匹配一行，避开重排期间尚未更新的行跟踪区。
+    private func updateGrip(at location: NSPoint?, restoreCursor: Bool = false) {
+        guard drag == nil else { return }
+        guard let location, let document = pluginDocument, document.window?.isKeyWindow == true else {
+            showGrip(nil)
+            return
+        }
+        let point = document.convert(location, from: nil)
+        let card = document.visibleRect.contains(point) ? pluginCards.values.first {
+            $0.convert($0.bounds, to: document).contains(point)
+        } : nil
+        let handle = card?.reorderHandle
+        showGrip(handle)
+        if restoreCursor {
+            if let handle, handle.bounds.contains(handle.convert(location, from: nil)) {
+                NSCursor.openHand.set()
+            } else if let card, let handle, card.convert(location, from: nil).x >= handle.frame.maxX {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+    }
+
     override func buildContent() {
+        drag = nil
+        refreshPending = false
+        showGrip(nil)
+        pluginCards.removeAll()
+
         let plugins = PluginService.shared.installedPlugins()
+        pluginOrder = plugins.map(\.id)
         let controls = NSStackView(views: [
             symbolButton("plus", label: "新增插件", action: #selector(showAddPluginMenu(_:))),
             symbolButton("arrow.clockwise", label: "刷新列表", action: #selector(refresh)),
@@ -430,23 +566,161 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         addSection("已安装插件（\(plugins.count)）", accessory: controls)
         if plugins.isEmpty {
             addCard(title: "暂无插件", subtitle: "点击上方的「＋」新建或安装插件。")
+        } else {
+            for plugin in plugins { addPluginCard(for: plugin) }
         }
-        for plugin in plugins {
-            let metadata = plugin.metadata
-            let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
-            let compatibility = metadata.schemaRejection(pluginID: plugin.id) == nil ? nil : "需升级到 v2 契约"
-            let details = NSStackView(views: [metadataView(version, symbol: "tag"),
-                                              metadataView(plugin.id, symbol: "number")] +
-                [authorView(metadata)].compactMap { $0 })
-            details.orientation = .horizontal
-            details.alignment = .firstBaseline
-            details.spacing = SettingsLayout.pluginMetadataGap
-            addCard(title: metadata.title ?? plugin.id,
-                    subtitle: metadata.pluginDescription ?? "未填写插件描述",
-                    control: pluginSwitch(plugin),
-                    titleDetail: compatibility,
-                    titleAccessory: details,
-                    icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
+    }
+
+    private func addPluginCard(for plugin: PluginService.InstalledPlugin) {
+        let metadata = plugin.metadata
+        let version = metadata.version.map { "v\($0)" } ?? "未标注版本"
+        let compatibility = metadata.schemaRejection(pluginID: plugin.id) == nil ? nil : "需升级到 v2 契约"
+        let details = NSStackView(views: [metadataView(version, symbol: "tag"),
+                                          metadataView(plugin.id, symbol: "number")] +
+            [authorView(metadata)].compactMap { $0 })
+        details.orientation = .horizontal
+        details.alignment = .firstBaseline
+        details.spacing = SettingsLayout.pluginMetadataGap
+
+        let card = addCard(title: metadata.title ?? plugin.id,
+                           subtitle: metadata.pluginDescription ?? "未填写插件描述",
+                           control: pluginSwitch(plugin),
+                           titleDetail: compatibility,
+                           titleAccessory: details,
+                           icon: pluginIcon(plugin)) { [weak self] in self?.onSelectPlugin(plugin) }
+        guard let card = card as? SettingsCardView else { return }
+        pluginCards[plugin.id] = card
+        guard pluginOrder.count > 1 else { return }
+        let handle = PluginReorderHandle(symbol: SettingsTypography.pluginReorderSymbol,
+                                         tint: SettingsTheme.secondaryText)
+        handle.onDragStarted = { [weak self] location in
+            self?.beginPluginReorder(pluginID: plugin.id, at: location)
+        }
+        handle.onDragChanged = { [weak self] location in self?.updatePluginReorder(at: location) }
+        handle.onDragEnded = { [weak self] location in self?.finishPluginReorder(at: location) }
+        card.installReorderHandle(handle)
+    }
+
+    private var pluginDocument: NSView? { (view as? NSScrollView)?.documentView }
+
+    private func beginPluginReorder(pluginID: String, at location: NSPoint) {
+        guard drag == nil, let document = pluginDocument,
+              let source = pluginOrder.firstIndex(of: pluginID), let card = pluginCards[pluginID] else { return }
+        view.layoutSubtreeIfNeeded()
+        let centers = pluginOrder.compactMap { id in pluginCards[id].map { $0.convert($0.bounds, to: document).midY } }
+        guard centers.count == pluginOrder.count, let first = centers.first, let last = centers.last, first < last else { return }
+        drag = ReorderDrag(id: pluginID, source: source, rowCenters: centers,
+                           grabY: document.convert(location, from: nil).y - centers[source], slot: source)
+        card.liftForReorder()
+        showGrip(card.reorderHandle)
+        NSCursor.closedHand.set()
+    }
+
+    private func updatePluginReorder(at location: NSPoint) {
+        guard var drag, !drag.settling, let document = pluginDocument,
+              let card = pluginCards[drag.id], let first = drag.rowCenters.first, let last = drag.rowCenters.last else { return }
+        let centerY = document.convert(location, from: nil).y - drag.grabY
+        let floatingY = min(max(centerY, first), last)
+        setReorderOffset(on: card, dy: floatingY - drag.rowCenters[drag.source], in: document, animated: false)
+
+        let slot = PluginReorderSession.insertionTarget(centerY: centerY, rowCenters: drag.rowCenters)
+        guard slot != drag.slot else { return }
+        drag.slot = slot
+        self.drag = drag
+        let order = PluginReorderSession.reordered(pluginIDs: pluginOrder, sourceIndex: drag.source, targetIndex: slot)
+        placeRows(in: order, for: drag, document: document, includeLifted: false)
+    }
+
+    private func placeRows(in order: [String], for drag: ReorderDrag, document: NSView, includeLifted: Bool) {
+        let originalIndices = Dictionary(uniqueKeysWithValues: pluginOrder.enumerated().map { ($0.element, $0.offset) })
+        for (slot, id) in order.enumerated() where includeLifted || id != drag.id {
+            guard let card = pluginCards[id], let original = originalIndices[id] else { continue }
+            let dy = drag.rowCenters[slot] - drag.rowCenters[original]
+            setReorderOffset(on: card, dy: dy, in: document, animated: true, settling: includeLifted)
+        }
+    }
+
+    /// 位移只作用于显示层，保留栈视图管理的行框与分隔线。
+    private func setReorderOffset(on card: SettingsCardView, dy: CGFloat, in document: NSView, animated: Bool,
+                                  settling: Bool = false) {
+        guard let parent = card.superview else { return }
+        card.wantsLayer = true
+        guard let layer = card.layer else { return }
+        let from = parent.convertToLayer(parent.convert(NSPoint.zero, from: document))
+        let to = parent.convertToLayer(parent.convert(NSPoint(x: 0, y: dy), from: document))
+        let transform = CATransform3DMakeTranslation(0, to.y - from.y, 0)
+        guard !CATransform3DEqualToTransform(layer.transform, transform)
+                || (settling && layer.animation(forKey: "pluginReorder") != nil) else { return }
+        let previous = layer.presentation()?.transform ?? layer.transform
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: "pluginReorder")
+        layer.transform = transform
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let animation = CABasicAnimation(keyPath: "transform")
+            animation.fromValue = NSValue(caTransform3D: previous)
+            animation.toValue = NSValue(caTransform3D: transform)
+            animation.duration = SettingsMotion.pluginReorderDuration
+            animation.timingFunction = SettingsMotion.sidebarTiming
+            layer.add(animation, forKey: "pluginReorder")
+        }
+        CATransaction.commit()
+    }
+
+    private func finishPluginReorder(at location: NSPoint) {
+        guard drag?.settling == false else { return }
+        updatePluginReorder(at: location)
+        guard var drag, let document = pluginDocument, let card = pluginCards[drag.id] else { return }
+        let order = PluginReorderSession.reordered(pluginIDs: pluginOrder, sourceIndex: drag.source, targetIndex: drag.slot)
+        let changed = order != pluginOrder
+        let saved = changed && AppSettings.shared.setContextMenuPluginOrder(order)
+        drag.settling = true
+        self.drag = drag
+        NSCursor.openHand.set()
+        card.animateReleaseAppearance()
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self, weak card] in
+            guard let self, let card, self.pluginCards[drag.id] === card else { return }
+            self.applySettledOrder(saved ? order : self.pluginOrder, liftedCard: card)
+            if changed && !saved {
+                self.showPluginError("无法保存插件排序", detail: AppSettings.fileURL.path)
+            }
+        }
+        placeRows(in: saved ? order : pluginOrder, for: drag, document: document, includeLifted: true)
+        CATransaction.commit()
+        if saved {
+            NotificationCenter.default.post(name: MenuBarController.pluginsDidChangeNotification, object: self)
+        }
+    }
+
+    private func applySettledOrder(_ order: [String], liftedCard: SettingsCardView) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if order != pluginOrder, let group = currentGroup {
+            // 原地调整现有行，分隔线继续留在各行之间。图标与开关随行复用。
+            let separators = group.arrangedSubviews.filter { !($0 is SettingsCardView) }
+            let cards = order.compactMap { pluginCards[$0] }
+            var arranged: [NSView] = []
+            for (index, card) in cards.enumerated() {
+                if index > 0 { arranged.append(separators[index - 1]) }
+                arranged.append(card)
+            }
+            for (index, row) in arranged.enumerated() where group.arrangedSubviews[index] !== row {
+                group.insertArrangedSubview(row, at: index)
+            }
+            pluginOrder = order
+            group.layoutSubtreeIfNeeded()
+        }
+        for card in pluginCards.values {
+            card.layer?.transform = CATransform3DIdentity
+        }
+        liftedCard.lowerAfterReorder()
+        drag = nil
+        CATransaction.commit()
+        updateGrip(at: view.window?.mouseLocationOutsideOfEventStream, restoreCursor: true)
+        if refreshPending {
+            refreshPending = false
+            refresh()
         }
     }
 
@@ -552,7 +826,23 @@ final class PluginsSettingsViewController: SettingsPageViewController {
         NSWorkspace.shared.open(AppInfo.pluginDirectory)
     }
 
-    @objc private func refresh() { DispatchQueue.main.async { self.rebuild() } }
+
+    @objc private func refresh() {
+        DispatchQueue.main.async {
+            guard self.drag == nil else {
+                self.refreshPending = true
+                return
+            }
+            self.rebuild()
+            self.view.layoutSubtreeIfNeeded()
+            self.updateGrip(at: self.view.window?.mouseLocationOutsideOfEventStream)
+        }
+    }
+
+    @objc private func pluginsChanged(_ notification: Notification) {
+        guard (notification.object as AnyObject?) !== self else { return }
+        refresh()
+    }
 
     @objc private func togglePlugin(_ sender: NSSwitch) {
         guard let path = sender.identifier?.rawValue else { return }
