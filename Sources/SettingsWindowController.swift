@@ -633,8 +633,9 @@ private final class SettingsSidebarView: NSVisualEffectView {
             items.append(item)
         }
         let version = SettingsLabel(AppInfo.displayVersion)
-        version.font = SettingsTypography.metadata
-        version.textColor = SettingsTheme.descriptionText
+        version.alignment = .center
+        version.font = SettingsTypography.sidebarVersion(for: version.stringValue)
+        version.textColor = SettingsTheme.descriptionText.withAlphaComponent(0.35)
         version.translatesAutoresizingMaskIntoConstraints = false
         addSubview(brand)
         addSubview(navigation)
@@ -648,7 +649,8 @@ private final class SettingsSidebarView: NSVisualEffectView {
             navigation.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: SettingsLayout.sidebarNavigationTop),
             navigation.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsLayout.sidebarNavigationLeading),
             navigation.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SettingsLayout.sidebarNavigationTrailing),
-            version.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsLayout.sidebarVersionLeading),
+            version.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsLayout.sidebarVersionInset),
+            version.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SettingsLayout.sidebarVersionInset),
             version.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SettingsLayout.sidebarVersionBottom)
         ])
     }

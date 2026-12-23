@@ -37,6 +37,11 @@ final class UpdateInstaller {
         let isSeparateInstall: Bool
     }
 
+    enum DownloadProgress {
+        case receiving(received: Int64, total: Int64?)
+        case verifying
+    }
+
     private var installTarget: URL {
         if AppInfo.isDevelopmentBuild {
             return URL(fileURLWithPath: "/Applications/FinderWand.app", isDirectory: true)
@@ -53,9 +58,9 @@ final class UpdateInstaller {
         Self.targetProblem(installTarget, isSeparateInstall: AppInfo.isDevelopmentBuild)
     }
 
-    /// 阶段一：下载、校验、挂载、核对并复制到临时位置。进度 0...1 在主线程回调，可用 `cancel()` 中止。
+    /// 阶段一：下载、校验、挂载、核对并复制到临时位置。在主线程报告进度，可用 `cancel()` 中止。
     func prepare(_ update: UpdateInfo,
-                 progress: @escaping (Double) -> Void,
+                 progress: @escaping (DownloadProgress) -> Void,
                  completion: @escaping (Result<PreparedUpdate, Error>) -> Void) {
         guard !isInstalling else { return }
         guard let dmgURL = update.downloadURL else {
@@ -186,17 +191,18 @@ final class UpdateInstaller {
 
     /// 下载、校验、挂载 dmg，把新 App 复制到目标所在目录的临时位置，返回该位置
     private func prepare(_ update: UpdateInfo, dmgURL: URL, target: URL,
-                         progress: @escaping (Double) -> Void) throws -> URL {
+                         progress: @escaping (DownloadProgress) -> Void) throws -> URL {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("FinderWand-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
         let dmg = work.appendingPathComponent(dmgURL.lastPathComponent)
-        try download(dmgURL, to: dmg) { fraction in
-            DispatchQueue.main.async { progress(fraction * 0.9) }
+        try download(dmgURL, to: dmg) { received, total in
+            DispatchQueue.main.async { progress(.receiving(received: received, total: total)) }
         }
         try throwIfCancelled()
+        DispatchQueue.main.async { progress(.verifying) }
 
         // Release 附带 .sha256 时必须一致；没有时跳过（旧版本发布可能没有）
         if let checksumURL = update.checksumURL {
@@ -237,12 +243,11 @@ final class UpdateInstaller {
             try? FileManager.default.removeItem(at: staged)
             throw InstallError.cancelled
         }
-        DispatchQueue.main.async { progress(1) }
         return staged
     }
 
-    /// 同步下载到指定位置；`onProgress` 在后台回调 0...1，可被 `cancel()` 中止
-    private func download(_ url: URL, to destination: URL, onProgress: ((Double) -> Void)? = nil) throws {
+    /// 同步下载到指定位置，在后台报告下载字节数及已知的总大小。
+    private func download(_ url: URL, to destination: URL, onProgress: ((Int64, Int64?) -> Void)? = nil) throws {
         var request = URLRequest(url: url)
         request.setValue("FinderWand", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 60
@@ -269,7 +274,11 @@ final class UpdateInstaller {
             }
         }
         let observation = onProgress.map { report in
-            task.progress.observe(\.fractionCompleted) { progress, _ in report(progress.fractionCompleted) }
+            task.progress.observe(\.completedUnitCount) { [weak task] _, _ in
+                guard let task else { return }
+                let expected = task.countOfBytesExpectedToReceive
+                report(task.countOfBytesReceived, expected > 0 ? expected : nil)
+            }
         }
         activeTask = task
         task.resume()

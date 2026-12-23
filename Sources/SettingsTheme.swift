@@ -44,6 +44,14 @@ enum SettingsTypography {
     static let description = NSFont.systemFont(ofSize: 12, weight: .regular)
     static let caption = NSFont.systemFont(ofSize: 12)
     static let metadata = NSFont.systemFont(ofSize: 11, weight: .medium)
+
+    /// 版本号优先沿用元信息字号，整行放不下时按侧栏可用宽度缩小。
+    static func sidebarVersion(for text: String) -> NSFont {
+        let availableWidth = SettingsLayout.sidebarWidth - 2 * SettingsLayout.sidebarVersionInset - 4
+        let textWidth = (text as NSString).size(withAttributes: [.font: metadata]).width
+        guard textWidth > availableWidth else { return metadata }
+        return .systemFont(ofSize: floor(metadata.pointSize * availableWidth / textWidth), weight: .medium)
+    }
     static let pluginMetadata = NSFont.systemFont(ofSize: 11, weight: .regular)
     static let pathValue = NSFont.systemFont(ofSize: 13)
     static let permissionGrantedTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
@@ -107,7 +115,7 @@ enum SettingsLayout {
     static let sidebarItemIconSize = SettingsGrid.span(4) + SettingsGrid.half
     static let sidebarItemInset = SettingsGrid.span(3) + SettingsGrid.half
     static let sidebarItemLabelGap = SettingsGrid.span(3)
-    static let sidebarVersionLeading = SettingsGrid.span(6) + SettingsGrid.half
+    static let sidebarVersionInset = SettingsGrid.span(4)
     static let sidebarVersionBottom = SettingsGrid.span(5)
 
     // 页头与列表。普通行预留一行标题和两行描述。路径行额外容纳输入框与操作。

@@ -17,8 +17,12 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     private var stage: Stage = .checking
     private let body = NSStackView()
     private let progress = NSProgressIndicator()
+    private let downloadStatus = NSTextField(labelWithString: "正在连接…")
+    /// 发现新版本页保留 520 pt 内容宽度，历史注释称其为「完整内容宽度」。
     private let contentWidth: CGFloat = 520
-    private let compactWidth: CGFloat = 236
+    /// 与发现新版本页使用相同内容宽度，避免检查、下载、安装各阶段切换时窗口变窄。
+    private let transferWidth: CGFloat = 520
+    private let compactWidth: CGFloat = 234
     private let iconSize: CGFloat = 60
     private var widthConstraint: NSLayoutConstraint?
 
@@ -46,21 +50,34 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         progress.stopAnimation(nil)
         window?.defaultButtonCell = nil
         body.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let isChecking: Bool
+        let isTransfer: Bool
+        switch stage {
+        case .checking: (isChecking, isTransfer) = (true, false)
+        case .downloading, .ready: (isChecking, isTransfer) = (false, true)
+        default: (isChecking, isTransfer) = (false, false)
+        }
         if case .upToDate = stage {
             body.alignment = .centerX
             widthConstraint?.constant = compactWidth
             window?.titlebarAppearsTransparent = true
             window?.titleVisibility = .hidden
             window?.styleMask.insert(.fullSizeContentView)
-            setWindowButtonsHidden(true)
         } else {
             body.alignment = .leading
-            widthConstraint?.constant = contentWidth
+            widthConstraint?.constant = isChecking || isTransfer ? transferWidth : contentWidth
             window?.styleMask.remove(.fullSizeContentView)
             window?.titlebarAppearsTransparent = false
             window?.titleVisibility = .visible
-            setWindowButtonsHidden(false)
         }
+        window?.title = isTransfer ? "正在更新 FinderWand" : "软件更新"
+        if isTransfer {
+            window?.styleMask.insert(.miniaturizable)
+        } else {
+            window?.styleMask.remove(.miniaturizable)
+        }
+        setWindowButtonsHidden(isChecking || body.alignment == .centerX)
+        window?.standardWindowButton(.closeButton)?.isEnabled = !isTransfer
         switch stage {
         case .checking: buildChecking()
         case .found(let update): buildFound(update)
@@ -113,17 +130,17 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         content.layoutSubtreeIfNeeded()
         let wasVisible = window.isVisible
         window.setContentSize(content.fittingSize)
-        if !wasVisible || body.alignment == .centerX { window.center() }
+        if !wasVisible || body.alignment == .centerX || widthConstraint?.constant == transferWidth { window.center() }
     }
 
     // MARK: - 各阶段
 
     private func buildChecking() {
-        addHeader("正在检查更新…")
         progress.isIndeterminate = true
+        let cancel = actionButton("取消", action: #selector(cancelCheck), key: "\u{1b}")
+        cancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
+        addTransferLayout("正在检查更新…", button: cancel)
         progress.startAnimation(nil)
-        addStretched(progress)
-        addButtons([("取消", #selector(cancelCheck), "\u{1b}")])
     }
 
     private func buildFound(_ update: UpdateInfo) {
@@ -148,21 +165,50 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     }
 
     private func buildDownloading() {
-        addHeader("正在下载更新…")
-        progress.isIndeterminate = false
+        downloadStatus.stringValue = "正在连接…"
+        downloadStatus.font = .systemFont(ofSize: 13)
+        progress.isIndeterminate = true
         progress.minValue = 0
         progress.maxValue = 1
         progress.doubleValue = 0
-        addStretched(progress)
-        addButtons([("取消", #selector(cancelDownload), "\u{1b}")])
+        let cancel = actionButton("取消", action: #selector(cancelDownload), key: "\u{1b}")
+        cancel.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
+        addTransferLayout("正在下载更新…", status: downloadStatus, button: cancel)
+        progress.startAnimation(nil)
     }
 
     private func buildReady() {
-        addHeader("可以开始安装了！", detail: AppInfo.isDevelopmentBuild ? "将分发版安装到「应用程序」并打开。" : nil)
         progress.isIndeterminate = false
         progress.doubleValue = 1
-        addStretched(progress)
-        addButtons([(AppInfo.isDevelopmentBuild ? "安装并打开" : "安装并重启应用", #selector(installAndRelaunch), "\r")])
+        let install = actionButton(AppInfo.isDevelopmentBuild ? "安装并打开" : "安装并重启应用",
+                                   action: #selector(installAndRelaunch), key: "\r")
+        if AppInfo.isDevelopmentBuild { install.toolTip = "将分发版安装到「应用程序」并打开。" }
+        addTransferLayout("可以开始安装了", button: install)
+        window?.defaultButtonCell = install.cell as? NSButtonCell
+    }
+
+    /// 下载与安装确认共用两栏布局。进度与操作和右栏标题对齐。
+    private func addTransferLayout(_ heading: String, status: NSTextField? = nil, button: NSButton) {
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        var footerViews: [NSView] = [spacer, button]
+        if let status { footerViews.insert(status, at: 0) }
+        let footer = NSStackView(views: footerViews)
+        footer.alignment = .centerY
+
+        let column = NSStackView(views: [title(heading), progress, footer])
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 12
+        progress.controlSize = .regular
+        progress.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+        footer.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+
+        let row = NSStackView(views: [appIcon(), column])
+        row.alignment = .top
+        row.spacing = 12
+        addStretched(row)
+        column.widthAnchor.constraint(equalToConstant: transferWidth - iconSize - row.spacing).isActive = true
     }
 
     private func buildUpToDate() {
@@ -170,11 +216,13 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         body.addArrangedSubview(icon)
         body.setCustomSpacing(16, after: icon)
         body.addArrangedSubview(title("您使用的就是最新版！"))
-        let detail = caption("FinderWand v\(AppInfo.shortVersion) 已是当前最新版。", width: compactWidth)
+        let detail = caption("FinderWand \(AppInfo.shortVersion) 是当前的最新版本。", width: compactWidth)
+        detail.font = .systemFont(ofSize: 13)
         detail.alignment = .center
         addStretched(detail)
         body.setCustomSpacing(16, after: detail)
         let confirm = actionButton("好", action: #selector(close), key: "\r")
+        confirm.bezelColor = .controlAccentColor
         addStretched(confirm)
         window?.defaultButtonCell = confirm.cell as? NSButtonCell
     }
@@ -329,7 +377,7 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     func beginDownload(_ update: UpdateInfo, installAutomatically: Bool = false) {
         apply(.downloading(update))
         UpdateInstaller.shared.prepare(update, progress: { [weak self] value in
-            self?.progress.doubleValue = value
+            self?.applyDownloadProgress(value)
         }, completion: { [weak self] result in
             guard let self else { return }
             switch result {
@@ -347,6 +395,27 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
                 }
             }
         })
+    }
+
+    private func applyDownloadProgress(_ value: UpdateInstaller.DownloadProgress) {
+        guard case .downloading = stage else { return }
+        switch value {
+        case .receiving(let received, let total):
+            let receivedText = ByteCountFormatter.string(fromByteCount: received, countStyle: .file)
+            if let total {
+                progress.stopAnimation(nil)
+                progress.isIndeterminate = false
+                progress.doubleValue = min(Double(received) / Double(total), 1)
+                downloadStatus.stringValue = "\(receivedText) / \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))"
+            } else {
+                downloadStatus.stringValue = receivedText
+            }
+        case .verifying:
+            progress.stopAnimation(nil)
+            progress.isIndeterminate = false
+            progress.doubleValue = 1
+            downloadStatus.stringValue = "正在校验安装包…"
+        }
     }
 
     @objc private func cancelDownload() {

@@ -97,8 +97,86 @@ final class UpdateChecker {
 
         URLSession.shared.dataTask(with: request) { data, response, error in
             let result = Self.makeResult(data: data, response: response, error: error, includesPreviews: includesPreviews)
-            DispatchQueue.main.async { completion(result) }
+            guard Self.isRateLimited(response: response, data: data) else {
+                DispatchQueue.main.async { completion(result) }
+                return
+            }
+            // 未鉴权的 REST API 每小时只有 60 次额度（同一出口 IP 共用），用尽后改读不受该额度限制的 Releases Atom 订阅
+            Self.checkReleaseFeed(includesPreviews: includesPreviews) { feedResult in
+                DispatchQueue.main.async { completion(feedResult ?? result) }
+            }
         }.resume()
+    }
+
+    private static func isRateLimited(response: URLResponse?, data: Data?) -> Bool {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 403 || http.statusCode == 429 else { return false }
+        let message = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["message"] as? String
+        return http.statusCode == 429
+            || http.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0"
+            || message?.localizedCaseInsensitiveContains("rate limit") == true
+    }
+
+    /// 读取 Releases Atom 订阅并转换成与 REST API 相同的 Release 字典，交给同一套选择与解析逻辑。
+    /// 订阅不含 prerelease 标记与附件列表：tag 含 `-beta` 视为预发布，安装包地址按打包脚本的命名规则推导。
+    /// 返回 nil 表示订阅也不可用，由调用方沿用原失败结果。
+    private static func checkReleaseFeed(includesPreviews: Bool, completion: @escaping (UpdateCheckResult?) -> Void) {
+        var request = URLRequest(url: AppInfo.repositoryURL.appendingPathComponent("releases.atom"))
+        request.setValue("FinderWand", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 15
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            guard error == nil, let data, (response as? HTTPURLResponse)?.statusCode == 200,
+                  let releases = releaseDictionaries(fromFeed: data) else {
+                completion(nil)
+                return
+            }
+            let json = try? JSONSerialization.data(withJSONObject: releases)
+            completion(makeResult(data: json, response: response, error: nil, includesPreviews: includesPreviews))
+        }.resume()
+    }
+
+    private static func releaseDictionaries(fromFeed data: Data) -> [[String: Any]]? {
+        guard let document = try? XMLDocument(data: data, options: [.nodeLoadExternalEntitiesNever]),
+              document.rootElement()?.uri == "http://www.w3.org/2005/Atom",
+              let entries = try? document.nodes(forXPath: "/*[local-name()='feed']/*[local-name()='entry']") as? [XMLElement] else { return nil }
+        let releases: [[String: Any]] = entries.compactMap { entry in
+            guard let tag = entry.elements(forName: "title").first?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  tag.range(of: #"^v[0-9]+[.][0-9]+[.][0-9]+(-beta-[0-9a-f]+-[0-9]+)?$"#, options: .regularExpression) != nil else { return nil }
+            let page = AppInfo.repositoryURL.appendingPathComponent("releases/tag/\(tag)").absoluteString
+            let dmgName = "FinderWand-\(tag).dmg"
+            let download = AppInfo.repositoryURL.appendingPathComponent("releases/download/\(tag)")
+            return [
+                "tag_name": tag,
+                "prerelease": tag.contains("-beta"),
+                "published_at": entry.elements(forName: "updated").first?.stringValue ?? "",
+                "html_url": page,
+                "body": markdown(fromReleaseHTML: entry.elements(forName: "content").first?.stringValue ?? ""),
+                "assets": [
+                    ["name": dmgName, "browser_download_url": download.appendingPathComponent(dmgName).absoluteString],
+                    ["name": dmgName + ".sha256", "browser_download_url": download.appendingPathComponent(dmgName + ".sha256").absoluteString]
+                ]
+            ]
+        }
+        return releases.isEmpty ? nil : releases
+    }
+
+    /// 把订阅中的 Release HTML 还原为更新说明窗口支持的 Markdown 子集（标题、列表、行内代码、粗体）
+    private static func markdown(fromReleaseHTML html: String) -> String {
+        let replacements: [(String, String)] = [
+            ("<h[1-6][^>]*>", "\n## "), ("</h[1-6]>", "\n"),
+            ("<li[^>]*>", "\n- "), ("</?(ul|ol|li|p|div)[^>]*>", "\n"), ("<br\\s*/?>", "\n"),
+            ("</?code[^>]*>", "`"), ("</?(strong|b)>", "**"), ("<[^>]+>", "")
+        ]
+        var text = html
+        for (pattern, template) in replacements {
+            text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        // `&amp;` 最后替换，避免把 `&amp;lt;` 这类转义误还原成标签符号
+        let entities: [(String, String)] = [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")]
+        for (entity, character) in entities { text = text.replacingOccurrences(of: entity, with: character) }
+        return text.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
     }
 
     /// 解析 API 响应得出结果
@@ -117,7 +195,7 @@ final class UpdateChecker {
 
         guard (200 ... 299).contains(status) else {
             let message = (errorJSON?["message"] as? String) ?? "HTTP \(status)"
-            if status == 403, message.localizedCaseInsensitiveContains("rate limit") {
+            if isRateLimited(response: response, data: data) {
                 return .failed("暂时无法检查更新，请稍后重试。")
             }
             return .failed("检查更新失败：\(message)")

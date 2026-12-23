@@ -78,32 +78,23 @@ enum AppInfo {
         return buildNumber
     }
 
-    /// 供菜单显示的版本描述
-    /// - 正式版：`v0.1.0`
-    /// - 测试版：`v0.1.0（beta-<短哈希>-<时间戳>）`
-    /// - 本地开发：`v0.1.0（dev）`
-    static var displayVersion: String {
+    /// 不含构建信息的版本号与渠道。
+    private static var compactVersion: String {
         switch channel {
         case "stable":
             return "v\(shortVersion)"
         case "beta":
-            return versionWithBuildLabel("Beta")
+            return "v\(shortVersion)-Beta"
         default:
-            return versionWithBuildLabel("Dev")
+            return "v\(shortVersion)-Dev"
         }
     }
 
-    /// 菜单「关于」标题里括号内的版本描述（放进半角括号，内部不再嵌套括号）
-    /// - 正式版：`v0.1.0`
-    /// - 测试版：`v0.1.0 beta-<短哈希>`
-    /// - 本地开发：`v0.1.0 dev`
-    static var aboutVersion: String {
-        displayVersion
-    }
-
-    private static func versionWithBuildLabel(_ label: String) -> String {
+    /// 完整版本描述，开发版和预览版附带构建号及 Git 短 SHA。
+    static var displayVersion: String {
+        guard channel != "stable" else { return compactVersion }
         let metadata = [buildTimestamp, shortGitRevision ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-        return metadata.isEmpty ? "v\(shortVersion)-\(label)" : "v\(shortVersion)-\(label) (\(metadata))"
+        return metadata.isEmpty ? compactVersion : "\(compactVersion) (\(metadata))"
     }
 
     /// 当前版本对应的 Release tag

@@ -61,7 +61,6 @@ final class MenuBarController: NSObject {
     }
 
     /// 填充下拉菜单（清空后重建），每次菜单打开前调用以保证动态信息实时
-    /// 菜单项：打开插件目录、已安装插件、安装插件、新建插件、Finder 工具栏、分割线、检查更新、开机自动运行、终端应用、关于（带版本号）、分割线、退出。
     private func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
@@ -74,6 +73,9 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
+        let version = NSMenuItem(title: AppInfo.displayVersion, action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(version)
         menu.addItem(actionItem(title: "立即检查更新",
                                 action: #selector(checkForUpdates)))
 
@@ -90,7 +92,7 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        menu.addItem(actionItem(title: "退出 FinderWand（\(AppInfo.aboutVersion)）",
+        menu.addItem(actionItem(title: "退出 FinderWand",
                                 action: #selector(quit),
                                 keyEquivalent: "q"))
     }

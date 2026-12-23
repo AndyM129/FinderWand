@@ -56,6 +56,21 @@ final class UpdateReleaseSelectorTests: XCTestCase {
         XCTAssertEqual(selected?["tag_name"] as? String, "v2.1.0-beta-abc-20261221")
     }
 
+    func testPreviewSelectionUsesLatestPublishedRelease() {
+        var older = makeRelease(tag: "v2.2.0-beta-a547a63-20261223161346", prerelease: true)
+        older["published_at"] = "2026-12-23T08:15:25Z"
+        var newer = makeRelease(tag: "v2.2.0-beta-29fe5e9-20261223173317", prerelease: true)
+        newer["published_at"] = "2026-12-23T09:35:28Z"
+        let selected = UpdateReleaseSelector.select(
+            from: [older, newer],
+            currentVersion: "2.1.0",
+            currentChannel: "dev",
+            currentTag: nil,
+            includesPreviews: true
+        )
+        XCTAssertEqual(selected?["tag_name"] as? String, "v2.2.0-beta-29fe5e9-20261223173317")
+    }
+
     private func makeRelease(tag: String, prerelease: Bool) -> [String: Any] {
         ["tag_name": tag, "prerelease": prerelease, "draft": false]
     }

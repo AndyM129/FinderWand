@@ -10,14 +10,21 @@ enum UpdateReleaseSelector {
         currentTag: String?,
         includesPreviews: Bool = false
     ) -> [String: Any]? {
-        let releases: [[String: Any]]
+        let listed: [[String: Any]]
         if let release = object as? [String: Any] {
-            releases = [release]
+            listed = [release]
         } else if let list = object as? [[String: Any]] {
-            releases = list
+            listed = list
         } else {
             return nil
         }
+        // Releases API 按 tag 创建时间排序，补发的旧提交预览版可能排在更新的预览版前面。
+        // 按发布时间（ISO 8601，可直接按字符串比较）倒序重排，缺少该字段时保持原顺序。
+        let releases = listed.enumerated().sorted { lhs, rhs in
+            let left = lhs.element["published_at"] as? String ?? ""
+            let right = rhs.element["published_at"] as? String ?? ""
+            return left == right ? lhs.offset < rhs.offset : left > right
+        }.map(\.element)
 
         for release in releases where release["draft"] as? Bool != true {
             if release["prerelease"] as? Bool == true, currentChannel != "beta", !includesPreviews { continue }
