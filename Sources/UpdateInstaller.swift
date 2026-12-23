@@ -34,15 +34,23 @@ final class UpdateInstaller {
     struct PreparedUpdate {
         let target: URL
         let staged: URL
+        let isSeparateInstall: Bool
+    }
+
+    private var installTarget: URL {
+        if AppInfo.isDevelopmentBuild {
+            return URL(fileURLWithPath: "/Applications/FinderWand.app", isDirectory: true)
+        }
+        return Bundle.main.bundleURL.standardizedFileURL
     }
 
     /// 当前下载任务与取消标记
     private var activeTask: URLSessionDownloadTask?
     private var isCancelled = false
 
-    /// 不能替换当前 App 时返回原因（开发构建、被系统隔离运行、目录不可写）
+    /// 安装目标不可用时，调用方可直接打开发布页。
     func preflightProblem() -> String? {
-        Self.targetProblem(Bundle.main.bundleURL.standardizedFileURL)
+        Self.targetProblem(installTarget, isSeparateInstall: AppInfo.isDevelopmentBuild)
     }
 
     /// 阶段一：下载、校验、挂载、核对并复制到临时位置。进度 0...1 在主线程回调，可用 `cancel()` 中止。
@@ -54,8 +62,9 @@ final class UpdateInstaller {
             completion(.failure(InstallError.message("该版本没有提供安装包。")))
             return
         }
-        let target = Bundle.main.bundleURL.standardizedFileURL
-        if let problem = Self.targetProblem(target) {
+        let target = installTarget
+        let isSeparateInstall = AppInfo.isDevelopmentBuild
+        if let problem = Self.targetProblem(target, isSeparateInstall: isSeparateInstall) {
             completion(.failure(InstallError.message(problem)))
             return
         }
@@ -67,7 +76,7 @@ final class UpdateInstaller {
                 let staged = try self.prepare(update, dmgURL: dmgURL, target: target, progress: progress)
                 DispatchQueue.main.async {
                     self.isInstalling = false
-                    completion(.success(PreparedUpdate(target: target, staged: staged)))
+                    completion(.success(PreparedUpdate(target: target, staged: staged, isSeparateInstall: isSeparateInstall)))
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -90,15 +99,24 @@ final class UpdateInstaller {
     }
 
     /// 阶段二：退出当前 App，由辅助脚本换位并重新打开新版本
-    func installAndRelaunch(_ prepared: PreparedUpdate) {
-        relaunch(replacing: prepared.target, with: prepared.staged)
+    func installAndRelaunch(_ prepared: PreparedUpdate) throws {
+        if prepared.isSeparateInstall {
+            try installDistribution(prepared)
+        } else {
+            try relaunch(replacing: prepared.target, with: prepared.staged)
+        }
     }
 
     /// 一步完成下载与替换（自动下载并安装时使用）。失败时在主线程回调原因。
     func install(_ update: UpdateInfo, failure: @escaping (String) -> Void) {
         prepare(update, progress: { _ in }) { result in
             switch result {
-            case .success(let prepared): self.installAndRelaunch(prepared)
+            case .success(let prepared):
+                do { try self.installAndRelaunch(prepared) }
+                catch {
+                    self.discard(prepared)
+                    failure(error.localizedDescription)
+                }
             case .failure(let error): failure(error.localizedDescription)
             }
         }
@@ -120,9 +138,9 @@ final class UpdateInstaller {
     // MARK: - 前置检查
 
     /// 当前 App 所在位置能否被替换；不能时返回给用户看的原因
-    private static func targetProblem(_ target: URL) -> String? {
-        if AppInfo.channel == "dev" {
-            return "本地开发构建不支持一键更新。"
+    private static func targetProblem(_ target: URL, isSeparateInstall: Bool) -> String? {
+        if isSeparateInstall, let problem = distributionTargetProblem(target) {
+            return problem
         }
 
         // 带隔离属性直接从下载目录打开时，系统会把 App 放到只读的随机路径里运行（App Translocation）
@@ -135,6 +153,17 @@ final class UpdateInstaller {
             return "没有写入「\(parent)」的权限，无法替换 App。"
         }
 
+        return nil
+    }
+
+    private static func distributionTargetProblem(_ target: URL) -> String? {
+        if let values = try? target.resourceValues(forKeys: [.isSymbolicLinkKey]), values.isSymbolicLink == true {
+            return "「应用程序」中的 FinderWand 是符号链接，无法安全替换。"
+        }
+        if FileManager.default.fileExists(atPath: target.path),
+           Bundle(url: target)?.bundleIdentifier != AppInfo.distributionBundleIdentifier {
+            return "「应用程序」中已有同名项目，无法安装 FinderWand。"
+        }
         return nil
     }
 
@@ -191,13 +220,18 @@ final class UpdateInstaller {
         }
 
         try throwIfCancelled()
-        let newApp = try Self.findApp(in: mount, version: update.version)
+        let expectedID = AppInfo.isDevelopmentBuild ? AppInfo.distributionBundleIdentifier : Bundle.main.bundleIdentifier
+        let newApp = try Self.findApp(in: mount, version: update.version, bundleIdentifier: expectedID)
 
         // 复制到目标同一目录下（同一卷，后面换位用 rename，不会半途失败留下残缺 App）
         let staged = target.deletingLastPathComponent()
-            .appendingPathComponent(".FinderWand-update-\(update.version).app", isDirectory: true)
-        try? FileManager.default.removeItem(at: staged)
-        try Self.runTool("/usr/bin/ditto", [newApp.path, staged.path], failure: "复制新版本失败")
+            .appendingPathComponent(".FinderWand-update-\(UUID().uuidString).app", isDirectory: true)
+        do {
+            try Self.runTool("/usr/bin/ditto", [newApp.path, staged.path], failure: "复制新版本失败")
+        } catch {
+            try? FileManager.default.removeItem(at: staged)
+            throw error
+        }
         _ = try? Self.runTool("/usr/bin/xattr", ["-dr", "com.apple.quarantine", staged.path], failure: "")
         if isCancelled {
             try? FileManager.default.removeItem(at: staged)
@@ -247,11 +281,11 @@ final class UpdateInstaller {
         if let failure { throw InstallError.message(failure) }
     }
 
-    /// 在挂载目录里找到 BundleID 与当前 App 一致、版本号为目标版本、签名完整的 .app
-    private static func findApp(in mount: URL, version: String) throws -> URL {
+    /// 在挂载目录里找到与安装目标身份、版本一致的已签名 App。
+    private static func findApp(in mount: URL, version: String, bundleIdentifier: String?) throws -> URL {
         let items = (try? FileManager.default.contentsOfDirectory(at: mount, includingPropertiesForKeys: nil)) ?? []
-        guard let app = items.first(where: {
-            $0.pathExtension == "app" && Bundle(url: $0)?.bundleIdentifier == Bundle.main.bundleIdentifier
+        guard let bundleIdentifier, let app = items.first(where: {
+            $0.pathExtension == "app" && Bundle(url: $0)?.bundleIdentifier == bundleIdentifier
         }) else {
             throw InstallError.message("安装包里没有找到 FinderWand.app。")
         }
@@ -261,9 +295,17 @@ final class UpdateInstaller {
             throw InstallError.message("安装包版本（\(newVersion ?? "未知")）与预期的 v\(version) 不一致。")
         }
 
-        try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path],
-                    failure: "新版本的签名校验失败")
+        try verifySignature(of: app, requireDistributionIdentity: AppInfo.isDevelopmentBuild)
         return app
+    }
+
+    private static func verifySignature(of app: URL, requireDistributionIdentity: Bool) throws {
+        var arguments = ["--verify", "--deep", "--strict"]
+        if requireDistributionIdentity {
+            // 开发版跨 Bundle ID 安装时，只信任分发版的签名团队和 Bundle ID。
+            arguments += ["-R", "=identifier \"\(AppInfo.distributionBundleIdentifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"9X349G8KD4\""]
+        }
+        try runTool("/usr/bin/codesign", arguments + [app.path], failure: "FinderWand 的签名校验失败")
     }
 
     private static func sha256(of file: URL) throws -> String {
@@ -299,8 +341,58 @@ final class UpdateInstaller {
 
     // MARK: - 替换并重启（主线程）
 
+    /// 开发版从独立位置安装分发版，不退出开发进程，也不覆盖开发构建。
+    private func installDistribution(_ prepared: PreparedUpdate) throws {
+        let target = prepared.target
+        if let problem = Self.targetProblem(target, isSeparateInstall: true) {
+            throw InstallError.message(problem)
+        }
+        let manager = FileManager.default
+        if manager.fileExists(atPath: target.path) {
+            // 直接读磁盘元信息，避免用 Bundle 缓存判断刚被换过的安装包。
+            let installed = try Self.appInfo(at: target)
+            let incoming = try Self.appInfo(at: prepared.staged)
+            if let tag = incoming["FWReleaseTag"] as? String, installed["FWReleaseTag"] as? String == tag {
+                try Self.verifySignature(of: target, requireDistributionIdentity: true)
+                discard(prepared)
+                openDistribution(at: target)
+                return
+            }
+            let installedVersion = installed["CFBundleShortVersionString"] as? String ?? ""
+            let stagedVersion = incoming["CFBundleShortVersionString"] as? String ?? ""
+            if UpdateReleaseSelector.isVersion(installedVersion, newerThan: stagedVersion)
+                || (installedVersion == stagedVersion && installed["FWBuildChannel"] as? String == "stable"
+                    && incoming["FWBuildChannel"] as? String == "beta") {
+                throw InstallError.message("「应用程序」中已安装更高版本的 FinderWand。")
+            }
+            if !NSRunningApplication.runningApplications(withBundleIdentifier: AppInfo.distributionBundleIdentifier).isEmpty {
+                throw InstallError.message("请先退出正在运行的 FinderWand，再安装更新。")
+            }
+            _ = try manager.replaceItemAt(target, withItemAt: prepared.staged, options: .usingNewMetadataOnly)
+        } else {
+            try manager.moveItem(at: prepared.staged, to: target)
+        }
+        openDistribution(at: target)
+    }
+
+    private static func appInfo(at app: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        guard let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            throw InstallError.message("无法读取 FinderWand 版本信息。")
+        }
+        return info
+    }
+
+    private func openDistribution(at target: URL) {
+        NSWorkspace.shared.openApplication(at: target, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error {
+                UserNotifier.notify(title: "FinderWand 已安装", body: "无法自动打开：\(error.localizedDescription)")
+            }
+        }
+    }
+
     /// 写辅助脚本并在后台启动，然后退出当前 App；脚本等本进程退出后换位、重新打开
-    private func relaunch(replacing target: URL, with staged: URL) {
+    private func relaunch(replacing target: URL, with staged: URL) throws {
         let script = """
         #!/bin/zsh
         # FinderWand 一键更新：等旧进程退出后，用新版本替换旧版本并重新打开
@@ -339,10 +431,7 @@ final class UpdateInstaller {
                                  logURL.path]
             try process.run()
         } catch {
-            isInstalling = false
-            try? FileManager.default.removeItem(at: staged)
-            UserNotifier.notify(title: "FinderWand 更新失败", body: "无法启动替换脚本：\(error.localizedDescription)")
-            return
+            throw InstallError.message("无法启动替换脚本：\(error.localizedDescription)")
         }
 
         UserDefaults.standard.set(AppInfo.releaseTag ?? AppInfo.shortVersion, forKey: updatedFromKey)

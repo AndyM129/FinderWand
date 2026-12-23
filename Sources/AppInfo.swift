@@ -42,6 +42,12 @@ enum AppInfo {
         infoValue("FWBuildChannel") ?? "dev"
     }
 
+    static let distributionBundleIdentifier = "io.github.andym129.finder-wand"
+
+    static var isDevelopmentBuild: Bool {
+        Bundle.main.bundleIdentifier == "io.github.andym129.dev.finder-wand"
+    }
+
     /// 构建时的 git 短哈希（由打包脚本注入）
     static var gitCommit: String {
         infoValue("FWGitCommit") ?? ""
@@ -55,6 +61,8 @@ enum AppInfo {
 
     static var hasUncommittedBuildChanges: Bool { gitBuildMetadata.dropFirst().first == "dirty" }
 
+    static var shortGitRevision: String? { gitRevision.map { String($0.prefix(7)) } }
+
     private static let gitBuildMetadata: [Substring] = {
         guard let url = Bundle.main.url(forResource: "FWGitRevision", withExtension: "txt"),
               let value = try? String(contentsOf: url, encoding: .utf8) else { return [] }
@@ -65,7 +73,9 @@ enum AppInfo {
 
     /// 构建时间戳（由打包脚本注入，格式 yyyyMMddHHmmss）
     static var buildTimestamp: String {
-        infoValue("FWBuildTimestamp") ?? ""
+        if let timestamp = infoValue("FWBuildTimestamp"), !timestamp.isEmpty { return timestamp }
+        guard let buildNumber, buildNumber.count == 14, buildNumber.allSatisfy({ $0.isASCII && $0.isNumber }) else { return "" }
+        return buildNumber
     }
 
     /// 供菜单显示的版本描述
@@ -77,9 +87,9 @@ enum AppInfo {
         case "stable":
             return "v\(shortVersion)"
         case "beta":
-            return "v\(shortVersion)（beta-\(gitCommit)-\(buildTimestamp)）"
+            return versionWithBuildLabel("Beta")
         default:
-            return "v\(shortVersion)（dev）"
+            return versionWithBuildLabel("Dev")
         }
     }
 
@@ -88,14 +98,12 @@ enum AppInfo {
     /// - 测试版：`v0.1.0 beta-<短哈希>`
     /// - 本地开发：`v0.1.0 dev`
     static var aboutVersion: String {
-        switch channel {
-        case "stable":
-            return "v\(shortVersion)"
-        case "beta":
-            return "v\(shortVersion) beta-\(gitCommit)"
-        default:
-            return "v\(shortVersion) dev"
-        }
+        displayVersion
+    }
+
+    private static func versionWithBuildLabel(_ label: String) -> String {
+        let metadata = [buildTimestamp, shortGitRevision ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        return metadata.isEmpty ? "v\(shortVersion)-\(label)" : "v\(shortVersion)-\(label) (\(metadata))"
     }
 
     /// 当前版本对应的 Release tag

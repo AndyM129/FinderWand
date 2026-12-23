@@ -1,7 +1,6 @@
 import AppKit
 
-/// 「软件更新」窗口，按四个阶段切换：检查中 → 发现新版本 → 下载中 → 可以开始安装。
-/// 布局参考设计稿截图：左侧 App 图标，右侧标题、说明与进度，按钮右下对齐。
+/// 软件更新窗口与检查结果。
 final class UpdateWindowController: NSObject, NSWindowDelegate {
 
     enum Stage {
@@ -9,6 +8,7 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         case found(UpdateInfo)
         case downloading(UpdateInfo)
         case ready(UpdateInfo, UpdateInstaller.PreparedUpdate)
+        case upToDate
         case failed(String, UpdateInfo?)
     }
 
@@ -17,7 +17,10 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     private var stage: Stage = .checking
     private let body = NSStackView()
     private let progress = NSProgressIndicator()
-    private let contentWidth: CGFloat = 420
+    private let contentWidth: CGFloat = 520
+    private let compactWidth: CGFloat = 236
+    private let iconSize: CGFloat = 60
+    private var widthConstraint: NSLayoutConstraint?
 
     /// 检查阶段被用户取消时回调
     var onCancelCheck: (() -> Void)?
@@ -40,12 +43,30 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     /// 切换到指定阶段并重建窗口内容
     func apply(_ stage: Stage) {
         self.stage = stage
+        progress.stopAnimation(nil)
+        window?.defaultButtonCell = nil
         body.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if case .upToDate = stage {
+            body.alignment = .centerX
+            widthConstraint?.constant = compactWidth
+            window?.titlebarAppearsTransparent = true
+            window?.titleVisibility = .hidden
+            window?.styleMask.insert(.fullSizeContentView)
+            setWindowButtonsHidden(true)
+        } else {
+            body.alignment = .leading
+            widthConstraint?.constant = contentWidth
+            window?.styleMask.remove(.fullSizeContentView)
+            window?.titlebarAppearsTransparent = false
+            window?.titleVisibility = .visible
+            setWindowButtonsHidden(false)
+        }
         switch stage {
         case .checking: buildChecking()
         case .found(let update): buildFound(update)
         case .downloading: buildDownloading()
         case .ready: buildReady()
+        case .upToDate: buildUpToDate()
         case .failed(let message, let update): buildFailed(message, update: update)
         }
         resize()
@@ -53,28 +74,28 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - 窗口
 
+    private func setWindowButtonsHidden(_ hidden: Bool) {
+        for button: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            window?.standardWindowButton(button)?.isHidden = hidden
+        }
+    }
+
     private func makeWindow() {
-        let icon = NSImageView(image: NSApp.applicationIconImage)
-        icon.translatesAutoresizingMaskIntoConstraints = false
         body.orientation = .vertical
         body.alignment = .leading
         body.spacing = 10
         body.translatesAutoresizingMaskIntoConstraints = false
 
         let container = NSView()
-        container.addSubview(icon)
         container.addSubview(body)
+        let width = body.widthAnchor.constraint(equalToConstant: contentWidth)
+        widthConstraint = width
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
-            icon.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
-            icon.widthAnchor.constraint(equalToConstant: 64),
-            icon.heightAnchor.constraint(equalToConstant: 64),
-            body.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 16),
+            body.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
             body.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
             body.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
             body.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -20),
-            body.widthAnchor.constraint(equalToConstant: contentWidth),
-            container.heightAnchor.constraint(greaterThanOrEqualToConstant: 104)
+            width
         ])
 
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -92,13 +113,13 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         content.layoutSubtreeIfNeeded()
         let wasVisible = window.isVisible
         window.setContentSize(content.fittingSize)
-        if !wasVisible { window.center() }
+        if !wasVisible || body.alignment == .centerX { window.center() }
     }
 
     // MARK: - 各阶段
 
     private func buildChecking() {
-        body.addArrangedSubview(title("正在检查更新…"))
+        addHeader("正在检查更新…")
         progress.isIndeterminate = true
         progress.startAnimation(nil)
         addStretched(progress)
@@ -106,26 +127,28 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     }
 
     private func buildFound(_ update: UpdateInfo) {
-        body.addArrangedSubview(title("FinderWand 有新版本可用！"))
-        body.addArrangedSubview(caption("FinderWand v\(update.version) 可供下载，您现在的版本为 \(AppInfo.displayVersion)。您现在要下载吗？"))
-        body.addArrangedSubview(sectionTitle("更新说明："))
+        addHeader("FinderWand 有新版本可用！",
+                  detail: "FinderWand v\(update.version) 可供下载，当前版本为 \(AppInfo.displayVersion)。")
+        if let header = body.arrangedSubviews.last { body.setCustomSpacing(16, after: header) }
         addStretched(notesView(update))
 
-        let box = NSButton(checkboxWithTitle: "以后自动下载并安装更新", target: self, action: #selector(toggleAutoInstall(_:)))
-        box.state = AppSettings.shared.autoInstallUpdates ? .on : .off
-        box.font = .systemFont(ofSize: 12)
-        body.addArrangedSubview(box)
+        if !AppInfo.isDevelopmentBuild && update.downloadURL != nil && UpdateInstaller.shared.preflightProblem() == nil {
+            let box = NSButton(checkboxWithTitle: "以后自动下载并安装更新", target: self, action: #selector(toggleAutoInstall(_:)))
+            box.state = AppSettings.shared.autoInstallUpdates ? .on : .off
+            box.font = .systemFont(ofSize: 12)
+            body.addArrangedSubview(box)
+        }
 
         let canInstall = update.downloadURL != nil && UpdateInstaller.shared.preflightProblem() == nil
         addButtons([
             ("跳过这个版本", #selector(skipVersion), ""),
             ("稍后提醒我", #selector(remindLater), "\u{1b}"),
-            (canInstall ? "安装更新" : "前往下载页", #selector(startInstall), "\r")
+            (canInstall ? "安装更新" : "前往下载页", canInstall ? #selector(startInstall) : #selector(openPage), "\r")
         ], leadingFirst: true)
     }
 
     private func buildDownloading() {
-        body.addArrangedSubview(title("正在下载更新…"))
+        addHeader("正在下载更新…")
         progress.isIndeterminate = false
         progress.minValue = 0
         progress.maxValue = 1
@@ -135,16 +158,29 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     }
 
     private func buildReady() {
-        body.addArrangedSubview(title("可以开始安装了！"))
+        addHeader("可以开始安装了！", detail: AppInfo.isDevelopmentBuild ? "将分发版安装到「应用程序」并打开。" : nil)
         progress.isIndeterminate = false
         progress.doubleValue = 1
         addStretched(progress)
-        addButtons([("安装并重启应用", #selector(installAndRelaunch), "\r")])
+        addButtons([(AppInfo.isDevelopmentBuild ? "安装并打开" : "安装并重启应用", #selector(installAndRelaunch), "\r")])
+    }
+
+    private func buildUpToDate() {
+        let icon = appIcon()
+        body.addArrangedSubview(icon)
+        body.setCustomSpacing(16, after: icon)
+        body.addArrangedSubview(title("您使用的就是最新版！"))
+        let detail = caption("FinderWand v\(AppInfo.shortVersion) 已是当前最新版。", width: compactWidth)
+        detail.alignment = .center
+        addStretched(detail)
+        body.setCustomSpacing(16, after: detail)
+        let confirm = actionButton("好", action: #selector(close), key: "\r")
+        addStretched(confirm)
+        window?.defaultButtonCell = confirm.cell as? NSButtonCell
     }
 
     private func buildFailed(_ message: String, update: UpdateInfo?) {
-        body.addArrangedSubview(title("更新未完成"))
-        body.addArrangedSubview(caption(message))
+        addHeader("更新未完成", detail: message)
         var items: [(String, Selector, String)] = [("关闭", #selector(close), "\r")]
         if update != nil { items.insert(("前往下载页", #selector(openPage), ""), at: 0) }
         addButtons(items)
@@ -154,20 +190,40 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
 
     private func title(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = .boldSystemFont(ofSize: 13)
+        label.font = .boldSystemFont(ofSize: 14)
         return label
     }
 
-    private func sectionTitle(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .boldSystemFont(ofSize: 11)
-        return label
+    private func appIcon() -> NSImageView {
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: iconSize),
+            icon.heightAnchor.constraint(equalToConstant: iconSize)
+        ])
+        return icon
     }
 
-    private func caption(_ text: String) -> NSTextField {
+    private func addHeader(_ heading: String, detail: String? = nil) {
+        let labels = NSStackView(views: [title(heading)])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 6
+        if let detail {
+            let label = caption(detail, width: contentWidth - iconSize - 12)
+            labels.addArrangedSubview(label)
+            label.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
+        }
+        let row = NSStackView(views: [appIcon(), labels])
+        row.alignment = .centerY
+        row.spacing = 12
+        addStretched(row)
+    }
+
+    private func caption(_ text: String, width: CGFloat) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: 11)
-        label.preferredMaxLayoutWidth = contentWidth
+        label.font = .systemFont(ofSize: 12)
+        label.preferredMaxLayoutWidth = width
         return label
     }
 
@@ -177,14 +233,17 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
     }
 
+    private func actionButton(_ text: String, action: Selector, key: String) -> NSButton {
+        let button = NSButton(title: text, target: self, action: action)
+        button.bezelStyle = .rounded
+        button.controlSize = .large
+        button.keyEquivalent = key
+        return button
+    }
+
     /// `leadingFirst` 为真时第一个按钮靠左（如「跳过这个版本」），其余靠右
     private func addButtons(_ items: [(String, Selector, String)], leadingFirst: Bool = false) {
-        let buttons = items.map { item -> NSButton in
-            let button = NSButton(title: item.0, target: self, action: item.1)
-            button.bezelStyle = .rounded
-            button.keyEquivalent = item.2
-            return button
-        }
+        let buttons = items.map { actionButton($0.0, action: $0.1, key: $0.2) }
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         var views: [NSView] = buttons
@@ -195,7 +254,7 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         addStretched(row)
     }
 
-    /// 更新说明：最高 220pt，超出可滚动
+    /// 更新说明在完整内容宽度上排版，超高时在边框内滚动。
     private func notesView(_ update: UpdateInfo) -> NSView {
         let markdown = ReleaseNotesRenderer.removingChangelogLink(update.notes)
         let text = markdown.isEmpty
@@ -211,21 +270,31 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width]
         textView.textStorage?.setAttributedString(text)
-        textView.layoutManager?.ensureLayout(for: textView.textContainer!)
-        let used = (textView.layoutManager?.usedRect(for: textView.textContainer!).height ?? 40) + 16
+        let maxHeight: CGFloat = 240
+        let used: CGFloat
+        if let layout = textView.layoutManager, let container = textView.textContainer {
+            layout.ensureLayout(for: container)
+            used = ceil(layout.usedRect(for: container).height) + 16
+        } else {
+            used = 60
+        }
         textView.frame.size.height = used
 
         let scroll = NSScrollView()
         scroll.documentView = textView
-        scroll.hasVerticalScroller = used > 220
+        scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.borderType = .bezelBorder
-        scroll.drawsBackground = true
-        scroll.backgroundColor = .textBackgroundColor
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalToConstant: min(max(used, 60), 220)).isActive = true
+        scroll.drawsBackground = false
+        let border = NSBox()
+        border.boxType = .custom
+        border.borderColor = .separatorColor
+        border.borderWidth = 1
+        border.cornerRadius = 6
+        border.contentViewMargins = NSSize(width: 1, height: 1)
+        border.contentView = scroll
+        border.heightAnchor.constraint(equalToConstant: min(max(used + 4, 64), maxHeight)).isActive = true
         scroll.contentView.scroll(to: .zero)
-        return scroll
+        return border
     }
 
     // MARK: - 动作
@@ -251,11 +320,6 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         guard case .found(let update) = stage else { return }
         if let problem = UpdateInstaller.shared.preflightProblem() {
             apply(.failed(problem, update))
-            return
-        }
-        guard update.downloadURL != nil else {
-            NSWorkspace.shared.open(update.pageURL)
-            close()
             return
         }
         beginDownload(update)
@@ -290,17 +354,28 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func installAndRelaunch() {
-        guard case .ready(_, let prepared) = stage, canInstall() else { return }
+        guard case .ready(_, let prepared) = stage else { return }
+        guard prepared.isSeparateInstall || canInstall() else { return }
         commitInstall(prepared)
     }
 
     private func commitInstall(_ prepared: UpdateInstaller.PreparedUpdate) {
-        stage = .checking
-        UpdateInstaller.shared.installAndRelaunch(prepared)
+        guard case .ready(let update, _) = stage else { return }
+        do {
+            try UpdateInstaller.shared.installAndRelaunch(prepared)
+            stage = .checking
+            if prepared.isSeparateInstall { close() }
+        } catch {
+            UpdateInstaller.shared.discard(prepared)
+            apply(.failed(error.localizedDescription, update))
+        }
     }
 
     @objc private func openPage() {
-        if case .failed(_, let update?) = stage { NSWorkspace.shared.open(update.pageURL) }
+        switch stage {
+        case .found(let update), .failed(_, let update?): NSWorkspace.shared.open(update.pageURL)
+        default: return
+        }
         close()
     }
 

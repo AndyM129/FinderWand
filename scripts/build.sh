@@ -16,6 +16,7 @@ cd "$ROOT"
 
 # 构建配置：Debug(开发版) / Release(正式版)
 CONFIG="${1:-Debug}"
+BUILD_NUMBER="$(TZ=Asia/Shanghai date +%Y%m%d%H%M%S)"
 
 # DerivedData 固定到项目根目录下
 DERIVED_DATA="$ROOT/.build/DerivedData"
@@ -38,4 +39,5 @@ xcodebuild \
   -scheme FinderWand \
   -configuration "$CONFIG" \
   -derivedDataPath "$DERIVED_DATA" \
+  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
   build

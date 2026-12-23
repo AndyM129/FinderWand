@@ -1539,7 +1539,7 @@ final class AboutSettingsViewController: SettingsPageViewController {
 
     override func buildContent() {
         addSection("版本")
-        addCard(title: "当前版本", subtitle: "\(AppInfo.displayVersion) · 渠道 \(AppInfo.channel)",
+        addCard(title: "当前版本", subtitle: AppInfo.displayVersion,
                 control: button("检查更新", action: #selector(checkUpdates)))
         let automatic = smallSwitch()
         automatic.state = AppSettings.shared.automaticUpdateChecks ? .on : .off

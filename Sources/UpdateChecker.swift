@@ -112,11 +112,14 @@ final class UpdateChecker {
         let errorJSON = object as? [String: Any]
 
         if status == 404 {
-            return .failed("未找到可用发布。若仓库为私有，请将其设为公开后重试。")
+            return .failed("未找到可用发布。")
         }
 
         guard (200 ... 299).contains(status) else {
             let message = (errorJSON?["message"] as? String) ?? "HTTP \(status)"
+            if status == 403, message.localizedCaseInsensitiveContains("rate limit") {
+                return .failed("暂时无法检查更新，请稍后重试。")
+            }
             return .failed("检查更新失败：\(message)")
         }
 

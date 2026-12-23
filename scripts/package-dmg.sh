@@ -1,12 +1,12 @@
 #!/bin/zsh
 # FinderWand 打包脚本：编译正式版（通用二进制）并生成 .dmg
 # 用法：
-#   CHANNEL=stable MARKETING_VERSION=0.1.0 BUILD_NUMBER=1 ./scripts/package-dmg.sh
+#   CHANNEL=stable MARKETING_VERSION=0.1.0 ./scripts/package-dmg.sh
 #   CHANNEL=beta ./scripts/package-dmg.sh
 # 环境变量：
 #   CHANNEL           stable | beta（默认 stable）
 #   MARKETING_VERSION 版本号，如 0.1.0（为空则用 xcconfig 默认值）
-#   BUILD_NUMBER      构建号（默认 1）
+#   FW_BUILD_TIMESTAMP 构建时间（默认北京时间，格式 yyyyMMddHHmmss）
 # 产物：
 #   .build/dist/FinderWand-<label>.dmg 及其 .sha256
 #   正式版 label 形如 v0.1.0，测试版形如 v0.1.0-beta-<短哈希>-<时间戳>
@@ -19,7 +19,6 @@ cd "$ROOT"
 
 CHANNEL="${CHANNEL:-stable}"
 MARKETING_VERSION="${MARKETING_VERSION:-}"
-BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 APP_NAME="FinderWand"
 DERIVED_DATA="$ROOT/.build/DerivedData"
@@ -29,11 +28,15 @@ DIST="$ROOT/.build/dist"
 source "$SCRIPT_DIR/select-xcode.sh"
 
 GIT_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-TIMESTAMP="$(date +%Y%m%d%H%M%S)"
+TIMESTAMP="${FW_BUILD_TIMESTAMP:-$(TZ=Asia/Shanghai date +%Y%m%d%H%M%S)}"
+if [[ ! "$TIMESTAMP" =~ '^[0-9]{14}$' ]]; then
+  echo "构建时间必须是 14 位数字（yyyyMMddHHmmss）。" >&2
+  exit 1
+fi
 
 echo "==> 渠道           = $CHANNEL"
 echo "==> 版本号         = ${MARKETING_VERSION:-<xcconfig 默认>}"
-echo "==> 构建号         = $BUILD_NUMBER"
+echo "==> 构建号         = $TIMESTAMP"
 echo "==> commit         = $GIT_SHA"
 
 # 生成工程
@@ -49,7 +52,7 @@ BUILD_SETTINGS=(
   CODE_SIGN_STYLE=Manual
   DEVELOPMENT_TEAM=9X349G8KD4
   CODE_SIGNING_REQUIRED=YES
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+  CURRENT_PROJECT_VERSION="$TIMESTAMP"
 )
 if [[ -n "$MARKETING_VERSION" ]]; then
   BUILD_SETTINGS+=(MARKETING_VERSION="$MARKETING_VERSION")

@@ -614,16 +614,16 @@ final class MenuBarController: NSObject {
                 } else {
                     controller.apply(.found(update))
                 }
-                if AppSettings.shared.autoInstallUpdates, update.downloadURL != nil,
+                if !AppInfo.isDevelopmentBuild, AppSettings.shared.autoInstallUpdates, update.downloadURL != nil,
                    UpdateInstaller.shared.preflightProblem() == nil {
                     controller.beginDownload(update, installAutomatically: true)
                 }
             case .upToDate:
                 guard !automatic else { return }
-                controller.apply(.failed("当前版本 \(AppInfo.displayVersion) 已是最新。", nil))
+                controller.apply(.upToDate)
             case .failed(let message):
                 guard !automatic else { return }
-                controller.apply(.failed("检查更新失败：\(message)", nil))
+                controller.apply(.failed(message, nil))
             }
         }
     }

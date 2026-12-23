@@ -88,6 +88,7 @@ jobs:
             echo "channel=$CHANNEL"
             echo "version=$VERSION"
             echo "tag=$TAG"
+            echo "timestamp=$TS"
             echo "prerelease=$PRERELEASE"
           } >> "$GITHUB_OUTPUT"
 
@@ -95,7 +96,7 @@ jobs:
         env:
           CHANNEL: ${{ steps.meta.outputs.channel }}
           MARKETING_VERSION: ${{ steps.meta.outputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
+          FW_BUILD_TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
           LABEL: ${{ steps.meta.outputs.tag }}
         run: ./scripts/package-dmg.sh
 
