@@ -569,6 +569,17 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
 
 final class PermissionsSettingsViewController: SettingsPageViewController {
+    private enum PermissionGuideKind {
+        case addAppToList
+
+        var instruction: String {
+            switch self {
+            case .addAppToList:
+                return "将左侧 FinderWand 图标拖到系统设置中的权限列表，然后打开它右侧的开关。"
+            }
+        }
+    }
+
     private var finderExtensionAllowed: Bool?
     private var automationAllowed: Bool?
     private var fullDiskAccessAllowed: Bool?
@@ -630,10 +641,10 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
            NSWorkspace.shared.open(url) { return }
         FIFinderSyncController.showExtensionManagementInterface()
     }
-    @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能") }
-    @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控") }
+    @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能", guideKind: .addAppToList) }
+    @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控", guideKind: .addAppToList) }
     @objc private func openAutomation() { openPrivacy("Privacy_Automation") }
-    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles", guideTitle: "完全磁盘访问") }
+    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles", guideTitle: "完全磁盘访问", guideKind: .addAppToList) }
     @objc private func recheck() {
         guard !refreshInProgress else { return }
         refreshInProgress = true
@@ -660,9 +671,9 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     }
     @objc private func openNotifications() { open("x-apple.systempreferences:com.apple.Notifications-Settings.extension") }
 
-    private func openPrivacy(_ anchor: String, guideTitle: String? = nil) {
+    private func openPrivacy(_ anchor: String, guideTitle: String? = nil, guideKind: PermissionGuideKind? = nil) {
         guard open("x-apple.systempreferences:com.apple.preference.security?\(anchor)"), let guideTitle else { return }
-        showGuide(for: guideTitle)
+        showGuide(for: guideTitle, kind: guideKind)
     }
 
     @discardableResult
@@ -675,7 +686,8 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         return false
     }
 
-    private func showGuide(for permission: String) {
+    private func showGuide(for permission: String, kind: PermissionGuideKind?) {
+        guard let kind else { return }
         guide?.close()
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: SettingsLayout.guideSize),
                             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -683,10 +695,14 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         panel.title = "开启\(permission)"
         panel.hidesOnDeactivate = false
         panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.isMovableByWindowBackground = true
+        panel.becomesKeyOnlyIfNeeded = true
         let appName = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
         let app = PermissionGuideAppIcon(appURL: Bundle.main.bundleURL)
-        let instructions = NSTextField(wrappingLabelWithString: "将图标拖到「\(permission)」列表，再打开 \(appName) 的开关。也可点击列表下方的「＋」手动添加。")
+        let instructions = NSTextField(wrappingLabelWithString: "\(kind.instruction)\n\n也可点击列表下方的「＋」手动添加。")
         instructions.preferredMaxLayoutWidth = SettingsLayout.guideTextWidth
+        instructions.font = .systemFont(ofSize: NSFont.systemFontSize)
         let row = NSStackView(views: [app, instructions])
         row.spacing = SettingsLayout.guideIconGap
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -789,8 +805,13 @@ private final class PermissionGuideAppIcon: NSImageView, NSDraggingSource {
     init(appURL: URL) {
         self.appURL = appURL
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 12
+        layer?.masksToBounds = true
         image = NSWorkspace.shared.icon(forFile: appURL.path)
         imageScaling = .scaleProportionallyUpOrDown
+        isEnabled = true
+        toolTip = "拖动 FinderWand 到系统设置权限列表"
         setAccessibilityLabel("可拖动的 FinderWand 应用图标")
     }
 

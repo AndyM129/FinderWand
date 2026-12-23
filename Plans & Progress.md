@@ -506,6 +506,15 @@
 
 - 2026-12-22 设置页最终验收并发版 v2.1.0：统一标题栏按钮的样式与尺寸，修复边栏收起时历史导航不可见及上下边距不一致，移除按钮高亮态并补齐两种状态图标；边栏收起和展开使用 0.25 秒 EaseInOut 过渡。完成主题层与 4 pt 栅格整理，112 项单测通过。发布提交经 master 合并后打 v2.1.0 标签，由 GitHub Actions 构建 DMG 与 SHA-256。
 
+## 3.7、引导式授权探索与开发（进行中；2026-12-23）
+
+- 用户要求基于 `master` 新建 Worktree，推进 FinderWand 所需权限的「如视频效果」引导式授权。分支根为 `.worktrees/feature/guided-permission-authorization/`，分支 `feature/guided-permission-authorization`，基线 `origin/master` `2b47816`（v2.1.0）。
+- 视频目标：点击「去授权」后打开对应系统设置页，在系统设置窗口上方持续显示说明浮层，并允许用户把当前 FinderWand App 拖入系统权限列表，减少手动添加步骤。
+- 现状核对：`Sources/SettingsPagesViewController.swift` 已有第一版隐私页深链、浮动 `NSPanel` 和 `PermissionGuideAppIcon` 拖拽源；自动化、通知与 Finder 扩展不适合套用同一拖拽提示，继续走各自系统流程。
+- 本轮完善：用 `PermissionGuideKind` 明确区分引导类型；辅助功能、输入监控、完全磁盘访问显示拖拽浮层，浮层支持全空间/全屏辅助、窗口拖动且不会成为激活窗口；补充图标圆角与拖拽提示，并移除说明中未使用的变量。
+- 验证：`./scripts/build.sh Debug` 通过；`xcodebuild test` 112 项、0 失败；Release 编译通过；`git diff --check` 通过。Peekaboo 已确认权限页入口与六行权限状态正常显示；当前开发版权限均已开启，未点击已授权按钮复现未授权弹窗。
+- 待用户实机验收：在关闭相关权限后点击「去授权」，确认系统设置定位、浮层位置、跨 Space 显示及拖拽 App 到系统列表的效果。
+
 # 4、脚本说明
 
 所有脚本在 `scripts/` 下，均以 zsh 编写，从项目根目录执行。
