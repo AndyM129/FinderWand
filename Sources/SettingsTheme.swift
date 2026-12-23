@@ -189,14 +189,15 @@ enum SettingsLayout {
     static let documentQuoteInset = SettingsGrid.span(3) + SettingsGrid.half
     static let documentListInset = SettingsGrid.span(4) + SettingsGrid.half
 
-    // 权限引导是独立的系统面板，使用同一间距栅格，窗口大小独立于设置窗口。
-    static let guideSize = NSSize(width: SettingsGrid.span(73), height: SettingsGrid.span(33))
-    static let guideTextWidth = SettingsGrid.span(47) + SettingsGrid.half
-    static let guideIconSize = SettingsGrid.span(13)
-    static let guideIconGap = SettingsGrid.span(3)
-    static let guideInset = SettingsGrid.span(4)
+    // 权限引导贴在系统设置窗口底部，保持视频中的横向提示条形态。
+    static let guideSize = NSSize(width: SettingsGrid.span(136), height: SettingsGrid.span(27))
+    static let guideAppIconSize = SettingsGrid.span(6)
+    static let guideAppGap = SettingsGrid.span(2)
+    static let guidePillHeight = SettingsGrid.span(11)
+    static let guidePillRadius = SettingsGrid.span(3)
+    static let guideCornerRadius = SettingsGrid.span(4)
     static let guideScreenMargin = SettingsGrid.span(3)
-    static let guideWindowGap = SettingsGrid.span(3)
+    static let guideBottomInset = SettingsGrid.span(3)
 }
 
 /// 边栏与标题栏历史按钮共用一次布局过渡。

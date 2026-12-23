@@ -569,26 +569,17 @@ final class PluginsSettingsViewController: SettingsPageViewController {
 
 
 final class PermissionsSettingsViewController: SettingsPageViewController {
-    private enum PermissionGuideKind {
-        case addAppToList
-
-        var instruction: String {
-            switch self {
-            case .addAppToList:
-                return "将左侧 FinderWand 图标拖到系统设置中的权限列表，然后打开它右侧的开关。"
-            }
-        }
-    }
-
     private var finderExtensionAllowed: Bool?
     private var automationAllowed: Bool?
     private var fullDiskAccessAllowed: Bool?
     private var notificationsAllowed: Bool?
     private var refreshInProgress = false
     private var guide: NSPanel?
+    private var guideTimer: Timer?
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+        guideTimer?.invalidate()
         guide?.close()
     }
 
@@ -604,6 +595,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func refreshAfterReturning() {
+        closeGuide()
         if view.window?.isVisible == true { recheck() }
     }
 
@@ -636,15 +628,16 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func openExtensions() {
+        closeGuide()
         if #available(macOS 15, *),
            let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension?extensionItems"),
            NSWorkspace.shared.open(url) { return }
         FIFinderSyncController.showExtensionManagementInterface()
     }
-    @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能", guideKind: .addAppToList) }
-    @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控", guideKind: .addAppToList) }
+    @objc private func openAccessibility() { openPrivacy("Privacy_Accessibility", guideTitle: "辅助功能") }
+    @objc private func openInputMonitoring() { openPrivacy("Privacy_ListenEvent", guideTitle: "输入监控") }
     @objc private func openAutomation() { openPrivacy("Privacy_Automation") }
-    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles", guideTitle: "完全磁盘访问", guideKind: .addAppToList) }
+    @objc private func openFullDiskAccess() { openPrivacy("Privacy_AllFiles", guideTitle: "完全磁盘访问") }
     @objc private func recheck() {
         guard !refreshInProgress else { return }
         refreshInProgress = true
@@ -671,13 +664,14 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     }
     @objc private func openNotifications() { open("x-apple.systempreferences:com.apple.Notifications-Settings.extension") }
 
-    private func openPrivacy(_ anchor: String, guideTitle: String? = nil, guideKind: PermissionGuideKind? = nil) {
+    private func openPrivacy(_ anchor: String, guideTitle: String? = nil) {
         guard open("x-apple.systempreferences:com.apple.preference.security?\(anchor)"), let guideTitle else { return }
-        showGuide(for: guideTitle, kind: guideKind)
+        showGuide(for: guideTitle)
     }
 
     @discardableResult
     private func open(_ value: String) -> Bool {
+        closeGuide()
         if let url = URL(string: value), NSWorkspace.shared.open(url) { return true }
         let alert = NSAlert()
         alert.messageText = "无法打开系统设置"
@@ -686,63 +680,132 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         return false
     }
 
-    private func showGuide(for permission: String, kind: PermissionGuideKind?) {
-        guard let kind else { return }
+    private func showGuide(for permission: String) {
+        guideTimer?.invalidate()
         guide?.close()
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: SettingsLayout.guideSize),
-                            styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
-        panel.title = "开启\(permission)"
         panel.hidesOnDeactivate = false
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.isMovableByWindowBackground = true
         panel.becomesKeyOnlyIfNeeded = true
-        let appName = Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
-        let app = PermissionGuideAppIcon(appURL: Bundle.main.bundleURL)
-        let instructions = NSTextField(wrappingLabelWithString: "\(kind.instruction)\n\n也可点击列表下方的「＋」手动添加。")
-        instructions.preferredMaxLayoutWidth = SettingsLayout.guideTextWidth
-        instructions.font = .systemFont(ofSize: NSFont.systemFontSize)
-        let row = NSStackView(views: [app, instructions])
-        row.spacing = SettingsLayout.guideIconGap
-        row.translatesAutoresizingMaskIntoConstraints = false
-        guard let contentView = panel.contentView else { return }
-        contentView.addSubview(row)
+        panel.hasShadow = true
+        panel.title = "开启\(permission)"
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+
+        let surface = NSVisualEffectView()
+        surface.appearance = SettingsTheme.sidebarAppearance
+        surface.material = .popover
+        surface.blendingMode = .behindWindow
+        surface.state = .active
+        surface.wantsLayer = true
+        surface.layer?.cornerRadius = SettingsLayout.guideCornerRadius
+        surface.layer?.masksToBounds = true
+        surface.layer?.borderWidth = 1
+        surface.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        panel.contentView = surface
+
+        let tint = NSView(frame: surface.bounds)
+        tint.autoresizingMask = [.width, .height]
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        tint.layer?.cornerRadius = SettingsLayout.guideCornerRadius
+        surface.addSubview(tint)
+
+        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭引导") ?? NSImage(),
+                             target: self, action: #selector(closeGuide))
+        close.isBordered = false
+        close.bezelStyle = .inline
+        close.contentTintColor = .secondaryLabelColor
+        close.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        close.setAccessibilityLabel("关闭引导")
+        close.translatesAutoresizingMaskIntoConstraints = false
+
+        let appURL = Bundle.main.bundleURL
+        let appName = appURL.deletingPathExtension().lastPathComponent
+        let appPill = PermissionGuideAppTile(appURL: appURL, appName: appName)
+        appPill.translatesAutoresizingMaskIntoConstraints = false
+        let arrow = NSImageView(image: NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: nil) ?? NSImage())
+        arrow.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 24, weight: .medium)
+        arrow.contentTintColor = .systemBlue
+        arrow.translatesAutoresizingMaskIntoConstraints = false
+        let instruction = NSTextField(labelWithString: "把 \(appName) 拖到上方列表，然后打开开关")
+        instruction.font = .systemFont(ofSize: 14, weight: .semibold)
+        instruction.lineBreakMode = .byTruncatingTail
+        instruction.toolTip = "也可点击「\(permission)」列表下方的「＋」手动添加。"
+        instruction.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(close)
+        surface.addSubview(arrow)
+        surface.addSubview(instruction)
+        surface.addSubview(appPill)
         NSLayoutConstraint.activate([
-            app.widthAnchor.constraint(equalToConstant: SettingsLayout.guideIconSize), app.heightAnchor.constraint(equalToConstant: SettingsLayout.guideIconSize),
-            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: SettingsLayout.guideInset),
-            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -SettingsLayout.guideInset),
-            row.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12),
+            close.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 24),
+            close.heightAnchor.constraint(equalToConstant: 24),
+            arrow.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 16),
+            arrow.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12),
+            arrow.widthAnchor.constraint(equalToConstant: 24),
+            arrow.heightAnchor.constraint(equalToConstant: 24),
+            instruction.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 10),
+            instruction.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -10),
+            instruction.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
+            appPill.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20),
+            appPill.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
+            appPill.heightAnchor.constraint(equalToConstant: SettingsLayout.guidePillHeight)
         ])
-        panel.center()
         guide = panel
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self, weak panel] in
-            guard let self, let panel, self.guide === panel else { return }
-            self.placeGuide(panel)
-            panel.orderFrontRegardless()
+
+        // 系统设置冷启动时可能尚未出现窗口。引导只在系统设置位于前台且窗口可见时驻留。
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        var hasAppeared = false
+        guideTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self, weak panel] timer in
+            guard let self, let panel else { timer.invalidate(); return }
+            if self.placeGuide(panel) {
+                if !panel.isVisible { panel.orderFrontRegardless() }
+                hasAppeared = true
+            } else if hasAppeared || ProcessInfo.processInfo.systemUptime >= deadline {
+                self.closeGuide()
+            }
         }
     }
 
-    private func placeGuide(_ panel: NSPanel) {
-        guard let primary = NSScreen.screens.first else { return }
-        let settingsPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        let bounds = windows?.first(where: {
-            settingsPID != nil && ($0[kCGWindowOwnerPID as String] as? Int32) == settingsPID &&
-                ($0[kCGWindowLayer as String] as? Int) == 0
-        })?[kCGWindowBounds as String] as? [String: CGFloat]
-        let target = bounds.flatMap { rect -> NSRect? in
-            guard let x = rect["X"], let y = rect["Y"], let width = rect["Width"], let height = rect["Height"] else { return nil }
-            return NSRect(x: x, y: primary.frame.maxY - y - height, width: width, height: height)
-        }
-        let screen = target.flatMap { target in NSScreen.screens.first { $0.frame.contains(NSPoint(x: target.midX, y: target.midY)) } }
-            ?? view.window?.screen ?? primary
+    @objc private func closeGuide() {
+        guideTimer?.invalidate()
+        guideTimer = nil
+        guide?.close()
+        guide = nil
+    }
+
+    @discardableResult
+    private func placeGuide(_ panel: NSPanel) -> Bool {
+        guard let primary = NSScreen.screens.first,
+              let settings = NSWorkspace.shared.frontmostApplication,
+              settings.bundleIdentifier == "com.apple.systempreferences",
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let bounds = windows.compactMap({ window -> CGRect? in
+                  guard (window[kCGWindowOwnerPID as String] as? Int32) == settings.processIdentifier,
+                        (window[kCGWindowLayer as String] as? Int) == 0,
+                        let dictionary = window[kCGWindowBounds as String] as? [String: CGFloat],
+                        let rect = CGRect(dictionaryRepresentation: dictionary as CFDictionary),
+                        rect.width >= 320, rect.height >= 300 else { return nil }
+                  return rect
+              }).first else { return false }
+        let target = NSRect(x: bounds.minX, y: primary.frame.maxY - bounds.maxY,
+                            width: bounds.width, height: bounds.height)
+        let screen = NSScreen.screens.max { $0.frame.intersection(target).width * $0.frame.intersection(target).height
+            < $1.frame.intersection(target).width * $1.frame.intersection(target).height } ?? primary
         let visible = screen.visibleFrame.insetBy(dx: SettingsLayout.guideScreenMargin, dy: SettingsLayout.guideScreenMargin)
-        let size = panel.frame.size
-        let gap = SettingsLayout.guideWindowGap
-        let outside = target.map { $0.maxX + gap + size.width <= visible.maxX ? $0.maxX + gap : $0.minX - gap - size.width }
-        panel.setFrameOrigin(NSPoint(x: max(visible.minX, min(visible.maxX - size.width, outside ?? visible.maxX - size.width)),
-                                    y: max(visible.minY, min(visible.maxY - size.height, (target?.maxY ?? visible.maxY) - size.height))))
+        let host = target.intersection(visible)
+        let height = SettingsLayout.guideSize.height
+        guard host.width >= 260, host.height >= height + SettingsLayout.guideBottomInset else { return false }
+        let width = min(SettingsLayout.guideSize.width, max(260, floor(host.width * 0.72)))
+        let frame = NSRect(x: host.midX - width / 2, y: host.minY + SettingsLayout.guideBottomInset,
+                           width: width, height: height).integral
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        return true
     }
 }
 
@@ -799,30 +862,54 @@ private enum SettingsPermissionChecks {
     }
 }
 
-private final class PermissionGuideAppIcon: NSImageView, NSDraggingSource {
+private final class PermissionGuideAppTile: NSStackView, NSDraggingSource {
     private let appURL: URL
+    private let icon: NSImage
 
-    init(appURL: URL) {
+    init(appURL: URL, appName: String) {
         self.appURL = appURL
+        icon = NSWorkspace.shared.icon(forFile: appURL.path)
         super.init(frame: .zero)
+        let imageView = NSImageView(image: icon)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        let label = NSTextField(labelWithString: appName)
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        orientation = .horizontal
+        alignment = .centerY
+        spacing = SettingsLayout.guideAppGap
+        edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 14)
+        addArrangedSubview(imageView)
+        addArrangedSubview(label)
+        NSLayoutConstraint.activate([
+            imageView.widthAnchor.constraint(equalToConstant: SettingsLayout.guideAppIconSize),
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor)
+        ])
         wantsLayer = true
-        layer?.cornerRadius = 12
-        layer?.masksToBounds = true
-        image = NSWorkspace.shared.icon(forFile: appURL.path)
-        imageScaling = .scaleProportionallyUpOrDown
-        isEnabled = true
-        toolTip = "拖动 FinderWand 到系统设置权限列表"
-        setAccessibilityLabel("可拖动的 FinderWand 应用图标")
+        layer?.cornerRadius = SettingsLayout.guidePillRadius
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        layer?.borderWidth = 1
+        toolTip = "拖动 \(appName) 到系统设置权限列表"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel(toolTip)
     }
 
     required init?(coder: NSCoder) { nil }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseDragged(with event: NSEvent) {
-        guard let image else { return }
         let item = NSDraggingItem(pasteboardWriter: appURL as NSURL)
-        item.setDraggingFrame(bounds, contents: image)
+        let pointer = convert(event.locationInWindow, from: nil)
+        let size = SettingsLayout.guideAppIconSize
+        item.setDraggingFrame(NSRect(x: pointer.x - size / 2, y: pointer.y - size / 2,
+                                     width: size, height: size), contents: icon)
         beginDraggingSession(with: [item], event: event, source: self)
     }
 
