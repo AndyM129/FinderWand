@@ -190,7 +190,13 @@ enum SettingsLayout {
     static let documentListInset = SettingsGrid.span(4) + SettingsGrid.half
 
     // 权限引导贴在系统设置窗口底部，保持视频中的横向提示条形态。
-    static let guideSize = NSSize(width: SettingsGrid.span(136), height: SettingsGrid.span(27))
+    static let guideSize = NSSize(width: SettingsGrid.span(120), height: SettingsGrid.span(18))
+    static let guideMinimumWidth = SettingsGrid.span(86)
+    static let guideContentInset = SettingsGrid.span(4)
+    static let guideRowGap = SettingsGrid.span(3)
+    static let guideControlSize = SettingsGrid.span(6)
+    static let guidePillInset = SettingsGrid.span(3)
+    static let guideTrailingInset = SettingsGrid.span(5)
     static let guideAppIconSize = SettingsGrid.span(6)
     static let guideAppGap = SettingsGrid.span(2)
     static let guidePillHeight = SettingsGrid.span(11)
@@ -198,6 +204,16 @@ enum SettingsLayout {
     static let guideCornerRadius = SettingsGrid.span(4)
     static let guideScreenMargin = SettingsGrid.span(3)
     static let guideBottomInset = SettingsGrid.span(3)
+
+    static func guidePillWidth(labelWidth: CGFloat) -> CGFloat {
+        let width = labelWidth + guideAppIconSize + guideAppGap + 2 * guidePillInset
+        return SettingsGrid.span(ceil(width / SettingsGrid.unit))
+    }
+
+    static func guideWidth(availableWidth: CGFloat, hostWidth: CGFloat) -> CGFloat {
+        let width = min(guideSize.width, availableWidth, max(guideMinimumWidth, hostWidth * 0.66))
+        return SettingsGrid.span(floor(width / SettingsGrid.unit))
+    }
 }
 
 /// 边栏与标题栏历史按钮共用一次布局过渡。

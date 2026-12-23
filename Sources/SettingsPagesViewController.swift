@@ -692,8 +692,7 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
     private func showGuide(for permission: String, toggleInstruction: String? = nil) {
         closeGuide()
         let usesDrag = toggleInstruction == nil
-        var size = SettingsLayout.guideSize
-        if !usesDrag { size.height = 72 }
+        let size = SettingsLayout.guideSize
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -718,13 +717,6 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         surface.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
         panel.contentView = surface
 
-        let tint = NSView(frame: surface.bounds)
-        tint.autoresizingMask = [.width, .height]
-        tint.wantsLayer = true
-        tint.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
-        tint.layer?.cornerRadius = SettingsLayout.guideCornerRadius
-        surface.addSubview(tint)
-
         let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭引导") ?? NSImage(),
                              target: self, action: #selector(closeGuide))
         close.isBordered = false
@@ -740,39 +732,45 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         arrow.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 24, weight: .medium)
         arrow.contentTintColor = .systemBlue
         arrow.translatesAutoresizingMaskIntoConstraints = false
-        let instruction = NSTextField(wrappingLabelWithString: toggleInstruction ?? "把 \(appName) 拖到上方列表，然后打开开关")
+        let instruction = NSTextField(wrappingLabelWithString: toggleInstruction ?? "拖到上方列表，\n然后打开开关")
         instruction.font = .systemFont(ofSize: 14, weight: .semibold)
-        instruction.maximumNumberOfLines = usesDrag ? 1 : 2
+        instruction.maximumNumberOfLines = 2
         instruction.lineBreakMode = .byTruncatingTail
         if usesDrag { instruction.toolTip = "也可点击「\(permission)」列表下方的「＋」手动添加。" }
         instruction.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(close)
         surface.addSubview(arrow)
         surface.addSubview(instruction)
-        NSLayoutConstraint.activate([
-            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12),
-            close.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 24),
-            close.heightAnchor.constraint(equalToConstant: 24),
-            arrow.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 16),
-            usesDrag ? arrow.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12)
-                     : arrow.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-            arrow.widthAnchor.constraint(equalToConstant: 24),
-            arrow.heightAnchor.constraint(equalToConstant: 24),
-            instruction.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 10),
-            instruction.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -10),
-            instruction.centerYAnchor.constraint(equalTo: arrow.centerYAnchor)
-        ])
+        let inset = SettingsLayout.guideContentInset
+        let gap = SettingsLayout.guideRowGap
+        let controlSize = SettingsLayout.guideControlSize
+        var trailingControl: NSView = close
         if usesDrag {
             let appPill = PermissionGuideAppTile(appURL: appURL, appName: appName)
             appPill.translatesAutoresizingMaskIntoConstraints = false
+            appPill.setContentCompressionResistancePriority(.required, for: .horizontal)
             surface.addSubview(appPill)
             NSLayoutConstraint.activate([
-                appPill.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20),
-                appPill.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
+                appPill.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -gap),
+                appPill.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
+                appPill.widthAnchor.constraint(equalToConstant: appPill.preferredWidth),
                 appPill.heightAnchor.constraint(equalToConstant: SettingsLayout.guidePillHeight)
             ])
+            trailingControl = appPill
         }
+        NSLayoutConstraint.activate([
+            close.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset),
+            close.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: controlSize),
+            close.heightAnchor.constraint(equalTo: close.widthAnchor),
+            arrow.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
+            arrow.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
+            arrow.widthAnchor.constraint(equalToConstant: controlSize),
+            arrow.heightAnchor.constraint(equalTo: arrow.widthAnchor),
+            instruction.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: gap),
+            instruction.trailingAnchor.constraint(equalTo: trailingControl.leadingAnchor, constant: -gap),
+            instruction.centerYAnchor.constraint(equalTo: surface.centerYAnchor)
+        ])
         guide = panel
 
         // 系统设置冷启动时可能尚未出现窗口。引导只在系统设置位于前台且窗口可见时驻留。
@@ -817,9 +815,12 @@ final class PermissionsSettingsViewController: SettingsPageViewController {
         let visible = screen.visibleFrame.insetBy(dx: SettingsLayout.guideScreenMargin, dy: SettingsLayout.guideScreenMargin)
         let host = target.intersection(visible)
         let height = panel.frame.height
-        guard host.width >= 260, host.height >= height + SettingsLayout.guideBottomInset else { return false }
-        let width = min(SettingsLayout.guideSize.width, max(260, floor(host.width * 0.72)))
-        let frame = NSRect(x: host.midX - width / 2, y: host.minY + SettingsLayout.guideBottomInset,
+        let trailingInset = SettingsLayout.guideTrailingInset
+        let availableWidth = host.width - 2 * trailingInset
+        let minimumWidth = SettingsLayout.guideMinimumWidth
+        guard availableWidth >= minimumWidth, host.height >= height + SettingsLayout.guideBottomInset else { return false }
+        let width = SettingsLayout.guideWidth(availableWidth: availableWidth, hostWidth: host.width)
+        let frame = NSRect(x: host.maxX - trailingInset - width, y: host.minY + SettingsLayout.guideBottomInset,
                            width: width, height: height).integral
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         return true
@@ -882,19 +883,22 @@ private enum SettingsPermissionChecks {
 private final class PermissionGuideAppTile: NSStackView, NSDraggingSource {
     private let appURL: URL
     private let icon: NSImage
+    let preferredWidth: CGFloat
 
     init(appURL: URL, appName: String) {
         self.appURL = appURL
         icon = NSWorkspace.shared.icon(forFile: appURL.path)
+        let label = NSTextField(labelWithString: appName)
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        let inset = SettingsLayout.guidePillInset
+        preferredWidth = SettingsLayout.guidePillWidth(labelWidth: label.intrinsicContentSize.width)
         super.init(frame: .zero)
         let imageView = NSImageView(image: icon)
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        let label = NSTextField(labelWithString: appName)
-        label.font = .systemFont(ofSize: 14, weight: .semibold)
         orientation = .horizontal
         alignment = .centerY
         spacing = SettingsLayout.guideAppGap
-        edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 14)
+        edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
         addArrangedSubview(imageView)
         addArrangedSubview(label)
         NSLayoutConstraint.activate([
