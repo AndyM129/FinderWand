@@ -3,6 +3,8 @@ import AppKit
 /// 原生设置窗口：应用级侧栏、卡片式内容区与页面历史。
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
+    private static let frameAutosaveName = "FinderWand Settings"
+    private var hasShownSettings = false
     private var history = SettingsNavigationHistory()
     private let sidebar = SettingsSidebarView()
     private let sidebarDivider = NSView()
@@ -46,13 +48,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { nil }
 
     func showSettings() {
-        if let window {
+        if !hasShownSettings, let window {
+            hasShownSettings = true
             let pointer = NSEvent.mouseLocation
-            let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? window.screen ?? NSScreen.main
-            if let frame = screen?.visibleFrame {
+            let pointerScreen = NSScreen.screens.first { $0.frame.contains(pointer) }
+            let restored = window.setFrameUsingName(Self.frameAutosaveName)
+            let frame = (pointerScreen ?? window.screen ?? NSScreen.main)?.visibleFrame
+            if (AppInfo.channel != "dev" || !restored), let frame {
                 window.setFrameOrigin(NSPoint(x: (frame.midX - window.frame.width / 2).rounded(),
                                               y: (frame.midY - window.frame.height / 2).rounded()))
             }
+            // 先确定首开位置，再启用 AppKit 的窗口位置和尺寸保存。
+            window.setFrameAutosaveName(Self.frameAutosaveName)
+            window.saveFrame(usingName: Self.frameAutosaveName)
         }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
