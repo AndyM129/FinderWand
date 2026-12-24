@@ -98,10 +98,13 @@
 - 插件运行时可通过 `FW_ENTRY` 区分触发方式（`contextMenu` / `toolbar`）。
 - 第一次点击时系统会请求「自动化」授权以控制「访达」（读取当前窗口路径与选中项），这是自动化授权，不是文件夹权限。
 
-## 2.6、终端分屏
+## 2.6、终端分屏（v2.3.0）
 
-- 输出协议新增 `split=`，配合 `terminal=`：打开指定终端（系统终端或 iTerm），cd 到当前 Finder 目录，并与 Finder 窗口等分该窗口所在屏幕。
-- 分屏方向：竖直方向（上下分屏，Finder 在上，缺省，`split=true` / `split=vertical`）、水平方向（左右分屏，Finder 在左，`split=horizontal`）。
+- 输出协议支持 `split=` 与 `splitSize=`，打开指定终端并按指定位置和尺寸布局。
+- `split` 支持 `left`、`right`、`top`、`bottom`。旧值 `true`、`vertical`、`horizontal` 继续兼容为 50% 分栏。
+- `splitSize` 支持点数、百分比和分数，例如 `480`、`50%`、`1/3`。
+- `finderFrame=x,y,width,height` 与 `openWindowFrame=x,y,width,height` 可分别控制 Finder 与新窗口，四项同样支持点数、百分比和分数。
+- `openApp=<Bundle ID>` 与 `openTarget=<路径或 URL>` 可打开任意 App。
 - `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录。
 - 终端执行不得把 `cd`、`FW_*` 环境变量、命令与参数以「模拟键入」方式回显到终端；终端里只出现命令的输出与干净提示符。
 

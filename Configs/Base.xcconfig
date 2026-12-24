@@ -20,8 +20,8 @@ GENERATE_INFOPLIST_FILE = YES
 // App 图标（使用 Assets.xcassets 中的 AppIcon）
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 
-// 版本号（后续由 CI 注入覆盖）；v2.2.0 插件右键菜单排序与更新流程，开发版宿主也需满足 minAppVersion: 2.0.0
-MARKETING_VERSION = 2.2.0
+// 版本号（后续由 CI 注入覆盖）；v2.3.0 新增通用窗口布局。
+MARKETING_VERSION = 2.3.0
 CURRENT_PROJECT_VERSION = 1
 
 // 使用个人 Apple Development 证书签名，避免每次重编译 cdhash 变化导致 TCC 权限反复失效

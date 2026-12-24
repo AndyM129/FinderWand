@@ -75,7 +75,7 @@ printf '%s\n' '--打开项目主页 | href=https://github.com/AndyM129/FinderWan
 -----
 --打开项目主页 | href=https://github.com/AndyM129/FinderWand sfimage=safari
 ---
-在终端打开当前目录 | terminal=true split=vertical sfimage=terminal
+在终端打开当前目录 | terminal=true split=bottom splitSize=50% sfimage=terminal
 ```
 
 上例中 `-----` 与「开发工具」同属二级，`---` 则分隔两个一级项。

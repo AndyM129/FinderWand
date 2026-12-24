@@ -4,6 +4,7 @@ import Foundation
 struct FinderToolbarSample: Codable, Equatable {
     let currentDir: String
     let selected: [String]
+    var windowID: Int? = nil
 }
 
 /// Finder Apple Event 与 Swift 上下文之间的无损 JSON 边界。
@@ -21,10 +22,12 @@ enum FinderToolbarContextBridge {
     function run() {
         const finder = Application("Finder");
         let currentDir = ObjC.unwrap($.NSHomeDirectory()) + "/Desktop";
+        let windowID = null;
 
         try {
             const windows = finder.windows();
             if (windows.length > 0) {
+                windowID = windows[0].id();
                 const path = filePath(windows[0].target().url());
                 if (path) currentDir = path;
             }
@@ -40,7 +43,7 @@ enum FinderToolbarContextBridge {
             });
         } catch (_) {}
 
-        return JSON.stringify({currentDir: currentDir, selected: selected});
+        return JSON.stringify({currentDir: currentDir, selected: selected, windowID: windowID});
     }
     """#
 

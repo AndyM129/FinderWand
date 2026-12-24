@@ -96,7 +96,11 @@ final class PluginOutputParserTests: XCTestCase {
             return nil
         }
 
-        XCTAssertEqual(commands.map(\.split), [.vertical, .vertical, .horizontal, .center, nil, nil])
+        let legacy: [WindowLayout?] = [
+            .split(.bottom, .fraction(0.5)), .split(.bottom, .fraction(0.5)),
+            .split(.right, .fraction(0.5)), .center, nil, nil
+        ]
+        XCTAssertEqual(commands.map(\.layout), legacy)
     }
 
     func testTerminalWithoutBashOnlyChangesDirectory() {
@@ -111,8 +115,31 @@ final class PluginOutputParserTests: XCTestCase {
 
         XCTAssertEqual(command.path, "")
         XCTAssertEqual(command.terminal, .specific("iterm"))
-        XCTAssertEqual(command.split, .horizontal)
+        XCTAssertEqual(command.layout, .split(.right, .fraction(0.5)))
         XCTAssertNil(nodes[1].action)
+    }
+
+    func testWindowLayoutParameters() throws {
+        let nodes = PluginOutputParser.parse(#"""
+        Open Safari | openApp=com.apple.Safari openTarget=/tmp openWindowFrame=0,0,50%,100% finderFrame=50%,0,50%,100%
+        Split | terminal=true split=left splitSize=1/3
+        Only Finder | openApp=com.apple.Safari finderFrame=0,0,50%,100%
+        """#)
+
+        guard case let .openApp(app)? = nodes[0].action else { return XCTFail("应解析 openApp 动作") }
+        XCTAssertEqual(app.bundleID, "com.apple.Safari")
+        XCTAssertEqual(app.target, "/tmp")
+        let frames: WindowLayout? = .frames(
+            finder: WindowFrame("50%,0,50%,100%"),
+            opened: WindowFrame("0,0,50%,100%")
+        )
+        XCTAssertEqual(app.layout, frames)
+
+        guard case let .bash(splitCommand)? = nodes[1].action else { return XCTFail("应解析分屏动作") }
+        XCTAssertEqual(splitCommand.layout, .split(.left, .fraction(1.0 / 3.0)))
+
+        guard case let .openApp(finderOnly)? = nodes[2].action else { return XCTFail("应解析 Finder 布局动作") }
+        XCTAssertEqual(finderOnly.layout, .frames(finder: WindowFrame("0,0,50%,100%"), opened: nil))
     }
 
     func testHrefDisabledAndIcons() {

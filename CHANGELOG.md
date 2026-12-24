@@ -8,7 +8,8 @@
 
 ## 1.1、新增
 
-- 暂无。
+- 通用窗口布局：插件可用 `split` / `splitSize` 按点数、百分比或分数指定边缘分栏，也可用 `finderFrame` / `openWindowFrame` 分别控制 Finder 与新窗口。
+- 通用 App 打开：插件可用 `openApp` / `openTarget` 打开任意 App、路径或 URL，并在能唯一识别新窗口时应用布局。
 
 ## 1.2、变更
 

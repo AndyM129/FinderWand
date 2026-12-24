@@ -44,7 +44,7 @@ printf '%s\n' '--Example: Run echo in Background | bash=/bin/echo param0=hello s
 printf '%s\n' '--Example: Open Project Homepage | href=https://github.com/AndyM129/FinderWand sfimage=safari'
 printf '%s\n' '--Example: Disabled Item | disabled=true'
 printf '%s\n' '-----'
-printf '%s\n' 'Example: Open in Terminal | terminal=true split=vertical primary=true'
+printf '%s\n' 'Example: Open in Terminal | terminal=true split=bottom splitSize=50% primary=true'
 
 # Option 右键菜单可按需追加二级菜单；工具栏 Option 的完整菜单由宿主自动展开。
 if [ "${FW_OPTION_KEY:-false}" = "true" ]; then

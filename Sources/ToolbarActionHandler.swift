@@ -119,9 +119,10 @@ final class ToolbarActionHandler: NSObject {
 
         // 契约 v2：工具栏入口与右键不同源，上下文来自 AppleScript 读取的最前 Finder 窗口，
         // 记为 menuKind=toolbar 并置 windowDir；结构化信息由 FW_CONTEXT_FILE 传递
-        guard let baseContext = toolbarContext(currentDir: context.currentDir,
+        guard var baseContext = toolbarContext(currentDir: context.currentDir,
                                                selected: context.selected,
                                                optionKey: forceMenu) else { return }
+        baseContext.finderWindowID = context.windowID
         let pluginInfo = FWContext.PluginInfo(
             id: plugin.id,
             version: plugin.metadata.version,
@@ -227,19 +228,19 @@ final class ToolbarActionHandler: NSObject {
 
     // MARK: - 读取 Finder 上下文
 
-    private func readFinderContext() -> (currentDir: String, selected: [String], error: String?) {
+    private func readFinderContext() -> (currentDir: String, selected: [String], windowID: Int?, error: String?) {
         let result = PluginService.shared.run(executable: "/usr/bin/osascript",
                                               args: ["-l", "JavaScript", "-e", FinderToolbarContextBridge.script],
                                               context: nil,
                                               timeout: 10)
         guard result.status == 0 else {
-            return ("", [], result.output.isEmpty ? "osascript 退出码 \(result.status)" : result.output)
+            return ("", [], nil, result.output.isEmpty ? "osascript 退出码 \(result.status)" : result.output)
         }
 
         guard let sample = FinderToolbarContextBridge.decode(result.output) else {
-            return ("", [], "Finder 返回了无法解析的上下文 JSON")
+            return ("", [], nil, "Finder 返回了无法解析的上下文 JSON")
         }
-        return (sample.currentDir, sample.selected, nil)
+        return (sample.currentDir, sample.selected, sample.windowID, nil)
     }
 
     // MARK: - 弹出菜单

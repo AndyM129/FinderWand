@@ -39,7 +39,7 @@
 ## 2.5、插件协议（xbar 精简子集）
 
 - 每行一个菜单项；前导 `--` 对表示层级；纯 `-`（>=3）为分隔线；`标题 | key=value`。
-- 支持参数：`bash=` / `paramN=`、`terminal=true|<终端 id>`、`split=true|vertical|horizontal`、`notify=false`、`finderRename=true`、`href=`、`disabled=true`、`sfimage=`、`image=`。
+- 支持参数：`bash=` / `paramN=`、`terminal=true|<终端 id>`、`split=` / `splitSize=`、`finderFrame=`、`openWindowFrame=`、`openApp=`、`openTarget=`、`notify=false`、`finderRename=true`、`href=`、`disabled=true`、`sfimage=`、`image=`。
 - `finderRename=true` 是宿主提供的受限 Finder 能力：后台命令成功后，其输出必须且只能是一个 NUL 结尾的绝对路径；宿主验证文件存在，再用 Finder 选中文件并向 Finder 进程定向发送 Return。该能力需要 FinderWand 的辅助功能权限，不向插件开放任意按键注入，也不依赖插件子进程的辅助功能授权。
 - `terminal=` 不带 `bash=` 时只打开终端并 cd 到当前目录；`split=` 配合 `terminal=` 使用，见第 5 节。
 - 脚本运行环境（契约 v2）：结构化上下文由 `FW_CONTEXT_FILE` 指向的 JSON 承载，宿主不注入位置参数、工作目录为 `context.cwd`；高频标量另给 19 个 `FW_*` 便利视图，多选一律读 JSON 的 `selected` 数组。元信息 `schema` 必须为 2，旧契约插件被明确拒绝。完整约定见 6.3 / 6.7。（取代 v1 的 `$1` 当前目录、`$2..` 选中项与 `FW_CURRENT_DIR` / `FW_SELECTED_PATHS`。）
@@ -260,9 +260,11 @@ Finder Sync 的 `toolbarItemName` / `toolbarItemImage` 每个扩展只有一个�
 3. 按输出决定（`ToolbarResolution`）：普通点击时唯一有效的一级 `primary=true` 项优先直接执行；未声明 primary 时，只有一个一级项（分隔线不计）且可执行才直接执行；唯一一级项带子菜单时直接弹出其子菜单；其余弹出整份菜单。⌥ 点击无条件弹出完整菜单，支持多级子菜单。
 4. 弹菜单：菜单栏 App 没有窗口，`popUp(in: nil)` 的菜单会被立即关闭。做法是等启动器退出、激活宿主，在鼠标处放一个透明面板作为宿主视图再弹出；未选择时把焦点还给 Finder。
 
-## 5.4、终端分屏（`split=`）
+## 5.4、终端分屏（`split=`，v2.3.0 通用窗口布局）
 
-- 取值 `true` / `vertical` 上下分屏（Finder 在上），`horizontal` 左右分屏（Finder 在左）；需配合 `terminal=`，系统终端与 iTerm 都支持，右键菜单与工具栏都可用。
+- 新布局使用 `split=left|right|top|bottom` 配合 `splitSize`，终端占指定边缘的点数、百分比或分数，Finder 自动填充剩余区域。旧值继续兼容为 50% 分栏。
+- `finderFrame` / `openWindowFrame` 可分别指定两个窗口的 `x,y,width,height`。布局计算在 Swift 中完成，AppleScript 与终端驱动只负责应用矩形。
+- `openApp` 可打开任意 Bundle ID，`openTarget` 可传入绝对路径、`~` 路径或 URL。
 - 做法沿用 OpenIn 插件 `split_with_iterm`：按目录找到触发操作的 Finder 窗口（找不到再新开），按其中心点所在屏幕的可用区域（`visibleFrame`，排除菜单栏与 Dock）计算两块区域；终端新开窗口执行命令后反复设置尺寸直到接近目标（终端按字符网格取整，会话初始化后还会调整一次）。
 - 一次性脚本路径改由 osascript 参数传入（`on run argv` 的 `scriptPath`），不再拼接 AppleScript 字符串字面量；`TerminalSplit.commonScript` 只负责定位 Finder 窗口与计算分屏区域，终端部分由 `TerminalDriver.splitScript()` 提供，新增终端无需改本文件。
 - 终端窗口建好后仍需反复设置尺寸直到接近目标；iTerm 用 `create window with default profile command` 返回的窗口引用，系统终端用 `open` 后取 front window 的 id。

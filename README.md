@@ -142,7 +142,7 @@ App 配置目录为 `~/.config/FinderWand/`，与插件目录分开：
   - `terminal=true`：改为在终端中运行（可见输出），用哪个终端按菜单栏「终端应用」设置（终端 / iTerm）。终端里只显示命令的输出，不显示 `cd`、`FW_*` 环境变量与命令行本身。
   - `terminal=iterm` / `terminal=terminal`：固定在 iTerm / 系统「终端」中运行，不看菜单栏设置。选中的终端未安装时用系统「终端」；取值对应终端驱动的 id，新增终端时可直接写新 id。
   - 只写 `terminal=`、不写 `bash=`：只打开终端并 cd 到当前目录。
-  - `split=true` / `split=vertical` / `split=horizontal`：配合 `terminal=`，在新终端窗口运行，并与 Finder 窗口等分屏幕（上下 / 上下 / 左右）；`split=center` 不调整 Finder，在当前屏幕居中显示 3:2 的终端窗口，优先取可用高度的 80%。
+  - `split=left|right|top|bottom` 配合 `splitSize=` 支持按点数、百分比或分数灵活分栏；旧值继续兼容为 50% 分栏。`finderFrame=` 与 `openWindowFrame=` 可分别控制两个窗口，`openApp=` 与 `openTarget=` 可打开并布局任意 App 窗口。
   - `href=<url>`：点击打开链接。
   - `disabled=true`：不可点击（置灰）。
   - `primary=true`：标记工具栏按钮普通点击时优先直接执行的一级动作。仅有一个有效的一级 `primary` 时生效；按住 ⌥ 点击始终显示完整菜单。

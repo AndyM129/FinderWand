@@ -19,6 +19,9 @@ final class PluginService {
     let actionQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.action",
                                             attributes: .concurrent)
 
+    // 避免 FinderWand 同时打开多个窗口，干扰新窗口识别。
+    private let windowActionLock = NSLock()
+
     /// 串行写 JSONL 日志：切段判定、单条截断、保留期清理都在此队列内完成，避免并发竞态
     private let logQueue = DispatchQueue(label: "io.github.andym129.finder-wand.plugin.log")
 
@@ -462,6 +465,23 @@ final class PluginService {
             appendActionLog(invocation, summary: "href=\(urlString)", status: 0, output: "",
                             action: "href")
 
+        case .openApp(let command):
+            windowActionLock.lock()
+            defer { windowActionLock.unlock() }
+            let prepared = prepareLayout(command.layout, context: invocation.context)
+            let summary = "openApp=\(command.bundleID)"
+            do {
+                let warning = try WindowLayoutEngine.open(command, prepared: prepared, run: runAppleScript)
+                appendActionLog(invocation, summary: summary, status: 0, output: warning ?? "已打开应用",
+                                level: warning == nil ? FWRunLogLevel.info : FWRunLogLevel.warn, action: "openApp")
+            } catch {
+                appendActionLog(invocation, summary: summary, status: -1, output: error.localizedDescription,
+                                event: FWRunLogEvent.failure, level: FWRunLogLevel.error, action: "openApp")
+                if command.notifyOnFailure {
+                    notifyActionFailure(stored, status: -1, output: error.localizedDescription)
+                }
+            }
+
         case .bash(let command):
             let summary = "bash=\(command.path) args=\(command.args.joined(separator: " ")) entry=\(invocation.context.entry)"
 
@@ -494,11 +514,32 @@ final class PluginService {
                                                                currentDir: scriptContext.cwd,
                                                                contextFile: scriptContext.fileURL.path)
                     let result: RunResult
-                    if let direction = command.split {
-                        result = runInTerminalSplit(driver: driver,
-                                                    scriptPath: script.path,
-                                                    currentDir: scriptContext.cwd,
-                                                    direction: direction)
+                    var layoutWarning: String?
+                    if let layout = command.layout {
+                        windowActionLock.lock()
+                        defer { windowActionLock.unlock() }
+                        let prepared = prepareLayout(layout, context: invocation.context)
+                        layoutWarning = prepared.warning
+                        if let placement = prepared.placement {
+                            let bounds = placement.opened.map(TerminalSplit.boundsArguments) ?? []
+                            if placement.opened == nil, placement.finder != nil {
+                                layoutWarning = WindowLayoutEngine.placeFinder(prepared, run: runAppleScript)
+                            }
+                            if bounds.isEmpty {
+                                result = runInTerminal(driver: driver, scriptPath: script.path)
+                            } else {
+                                result = runAppleScript(TerminalSplit.appleScript(for: driver), [script.path] + bounds)
+                                if result.status == 0 {
+                                    if result.output.trimmingCharacters(in: .whitespacesAndNewlines) == "true" {
+                                        layoutWarning = WindowLayoutEngine.placeFinder(prepared, run: runAppleScript)
+                                    } else {
+                                        layoutWarning = "终端已打开，未能识别或摆放新窗口"
+                                    }
+                                }
+                            }
+                        } else {
+                            result = runInTerminal(driver: driver, scriptPath: script.path)
+                        }
                     } else {
                         result = runInTerminal(driver: driver, scriptPath: script.path)
                     }
@@ -509,17 +550,16 @@ final class PluginService {
                         try? FileManager.default.removeItem(at: script)
                     }
 
-                    let splitNote = command.split.map { " split=\($0.rawValue)" } ?? ""
                     appendActionLog(invocation,
-                                    summary: "terminal(\(driver.id))\(splitNote) \(summary)",
+                                    summary: "terminal(\(driver.id)) \(summary)",
                                     status: result.status,
-                                    output: result.status == 0 ? "已在\(driver.displayName)中打开" : result.output,
+                                    output: result.status == 0 ? (layoutWarning ?? "已在\(driver.displayName)中打开") : result.output,
                                     event: FWRunLogEvent.terminal,
-                                    level: result.status == 0 ? FWRunLogLevel.info : FWRunLogLevel.warn,
+                                    level: result.status == 0 && layoutWarning == nil ? FWRunLogLevel.info : FWRunLogLevel.warn,
                                     action: "terminal(\(driver.id))")
 
                     // 分屏要控制 Finder 与终端两个 App，最常见的失败是自动化授权被拒，没有提示时用户只会看到「点了没反应」
-                    if result.status != 0, command.split != nil, command.notifyOnFailure {
+                    if result.status != 0, command.layout != nil, command.notifyOnFailure {
                         notifyActionFailure(stored, status: result.status, output: result.output)
                     }
                 } catch {
@@ -647,19 +687,15 @@ final class PluginService {
             timeout: nil)
     }
 
-    /// 在终端新窗口执行一次性脚本，并与当前目录所在的 Finder 窗口按方向等分该窗口所在屏幕
-    private func runInTerminalSplit(driver: TerminalDriver,
-                                    scriptPath: String,
-                                    currentDir: String,
-                                    direction: SplitDirection) -> RunResult {
-        let directory = currentDir.isEmpty ? FWIPC.realHomeDirectory : currentDir
-        let geometry = TerminalSplit.screenGeometry()
+    private func prepareLayout(_ layout: WindowLayout?, context: FWContext) -> WindowLayoutEngine.Prepared {
+        WindowLayoutEngine.prepare(layout, finderID: context.finderWindowID) { script, arguments in
+            self.run(executable: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", script] + arguments,
+                     timeout: 10)
+        }
+    }
 
-        return run(executable: "/usr/bin/osascript",
-                   args: ["-e", TerminalSplit.appleScript(for: driver),
-                          directory, geometry, direction.rawValue, scriptPath],
-                   context: nil,
-                   timeout: nil)
+    private func runAppleScript(_ script: String, _ arguments: [String]) -> RunResult {
+        run(executable: "/usr/bin/osascript", args: ["-e", script] + arguments, timeout: 15)
     }
 
     // MARK: - 执行脚本

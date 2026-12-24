@@ -38,6 +38,7 @@ struct FWContext: Codable, Equatable {
     /// `targetDir` / `windowDir` / `home`
     var cwdSource: String
     var windowDir: String?
+    var finderWindowID: Int?
     var appearance: String
     /// 构建或动作触发时是否按住 Option；用于插件提供替代菜单交互
     var optionKey: Bool
@@ -85,7 +86,7 @@ struct FWContext: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case schema, requestId, phase, entry, menuKind, target, targetDir, targetIsDirectory
-        case selected, items, selectedCount, firstPath, cwd, cwdSource, windowDir, appearance, optionKey
+        case selected, items, selectedCount, firstPath, cwd, cwdSource, windowDir, finderWindowID, appearance, optionKey
         case contextAgeMs, contextFallback, plugin, app
     }
 
@@ -104,6 +105,7 @@ struct FWContext: Codable, Equatable {
         self.selected = request[FWIPC.RequestKey.selected] as? [String] ?? []
         self.items = self.selected.map(Self.enrichedItem)
         self.windowDir = request[FWIPC.RequestKey.windowDir] as? String
+        self.finderWindowID = request["finderWindowID"] as? Int
         self.appearance = request[FWIPC.RequestKey.appearance] as? String ?? "light"
         self.optionKey = request[FWIPC.RequestKey.optionKey] as? Bool ?? false
 
@@ -153,6 +155,7 @@ struct FWContext: Codable, Equatable {
         cwd = try values.decode(String.self, forKey: .cwd)
         cwdSource = try values.decode(String.self, forKey: .cwdSource)
         windowDir = try values.decodeIfPresent(String.self, forKey: .windowDir)
+        finderWindowID = try values.decodeIfPresent(Int.self, forKey: .finderWindowID)
         appearance = try values.decode(String.self, forKey: .appearance)
         optionKey = try values.decodeIfPresent(Bool.self, forKey: .optionKey) ?? false
         contextAgeMs = try values.decodeIfPresent(Int.self, forKey: .contextAgeMs)

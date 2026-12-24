@@ -57,19 +57,43 @@ struct SystemTerminalDriver: TerminalDriver {
     func splitScript() -> String {
         """
             set scriptFile to (POSIX file scriptPath) as alias
+            set previousIDs to {}
+            if application id "com.apple.Terminal" is running then
+                tell application id "com.apple.Terminal" to set previousIDs to id of every window
+            end if
             tell application id "com.apple.Terminal"
                 open scriptFile
+                set newID to missing value
                 repeat 20 times
-                    if (count of windows) > 0 then exit repeat
+                    set newIDs to {}
+                    repeat with windowID in (id of every window)
+                        if (contents of windowID) is not in previousIDs then set end of newIDs to contents of windowID
+                    end repeat
+                    if (count of newIDs) > 1 then exit repeat
+                    if (count of newIDs) is 1 then
+                        set newID to item 1 of newIDs
+                        exit repeat
+                    end if
                     delay 0.1
                 end repeat
-                set termWindow to window id (id of front window)
-                repeat 20 times
-                    set bounds of termWindow to termBounds
-                    delay 0.1
-                    if my nearBounds(bounds of termWindow, termBounds, 30) then exit repeat
-                end repeat
+                set placed to false
+                if newID is not missing value then
+                    set termWindow to window id newID
+                    if termBounds is {} then
+                        set placed to true
+                    else
+                        try
+                            repeat 20 times
+                                set bounds of termWindow to termBounds
+                                delay 0.1
+                                set placed to my nearBounds(bounds of termWindow, termBounds, 30)
+                                if placed then exit repeat
+                            end repeat
+                        end try
+                    end if
+                end if
                 activate
+                return placed
             end tell
         """
     }
@@ -108,12 +132,19 @@ struct ITermDriver: TerminalDriver {
             tell application id "com.googlecode.iterm2"
                 set termWindow to (create window with default profile command launchCommand)
                 -- 会话初始化完成后 iTerm 会按 profile 再调整一次窗口，必须校验并重设
-                repeat 20 times
-                    set bounds of termWindow to termBounds
-                    delay 0.1
-                    if my nearBounds(bounds of termWindow, termBounds, 30) then exit repeat
-                end repeat
+                set placed to termBounds is {}
+                if not placed then
+                    try
+                        repeat 20 times
+                            set bounds of termWindow to termBounds
+                            delay 0.1
+                            set placed to my nearBounds(bounds of termWindow, termBounds, 30)
+                            if placed then exit repeat
+                        end repeat
+                    end try
+                end if
                 activate
+                return placed
             end tell
         """
     }

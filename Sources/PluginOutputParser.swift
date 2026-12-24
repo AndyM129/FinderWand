@@ -19,26 +19,6 @@ enum TerminalChoice: Equatable {
     }
 }
 
-/// 在终端运行时与 Finder 窗口分屏的方向（`split=` 参数，需配合 `terminal=`）
-enum SplitDirection: String, Equatable {
-    /// 竖直方向（上下分屏）：Finder 在上、终端在下，`split=true` / `split=vertical`
-    case vertical
-    /// 水平方向（左右分屏）：Finder 在左、终端在右，`split=horizontal`
-    case horizontal
-    /// 当前屏幕居中显示终端，不调整 Finder 窗口，`split=center`
-    case center
-
-    /// 解析 `split=` 的值；不识别的值（含 `false`）视为不分屏
-    init?(parameter: String?) {
-        switch parameter?.lowercased() {
-        case "true", "vertical": self = .vertical
-        case "horizontal": self = .horizontal
-        case "center": self = .center
-        default: return nil
-        }
-    }
-}
-
 /// 点击执行的命令
 struct BashCommand {
     /// 可执行文件路径；为空表示只打开终端并 cd 到当前目录（仅 `terminal=` 时出现）
@@ -51,8 +31,15 @@ struct BashCommand {
     let notifyOnFailure: Bool
     /// 命令成功后，是否把 NUL 结尾的标准输出作为文件路径交给 Finder 选中并进入重命名
     let finderRename: Bool
-/// 在终端运行时的窗口布局；nil 表示不调整窗口，后台执行时忽略
-    var split: SplitDirection? = nil
+    /// 在终端运行时的窗口布局，后台执行时忽略。
+    var layout: WindowLayout? = nil
+}
+
+struct OpenAppCommand {
+    let bundleID: String
+    let target: String?
+    let layout: WindowLayout?
+    let notifyOnFailure: Bool
 }
 
 /// 菜单项动作
@@ -61,6 +48,7 @@ enum PluginAction {
     case bash(BashCommand)
     /// 打开链接
     case href(String)
+    case openApp(OpenAppCommand)
 }
 
 /// 解析后的菜单节点（构建期用引用类型，便于按深度拼装树）
@@ -114,8 +102,8 @@ final class MenuNode {
 ///       - `notify=false` 表示后台执行失败时不发系统通知（默认退出码非 0 时通知）。
 ///       - `finderRename=true` 表示后台命令成功后，标准输出必须是一个 NUL 结尾的绝对路径；
 ///         宿主会在 Finder 中选中该文件并发送 Return 进入系统原生重命名模式。
-///       - `split=true|vertical|horizontal` 配合 `terminal=`：在新终端窗口运行，并与 Finder 窗口按方向等分屏幕
-///         （`true` / `vertical` 上下分屏，`horizontal` 左右分屏）；`split=center` 在当前屏幕居中显示终端，不调整 Finder。
+///       - `openApp=<Bundle ID>` 打开 App，可通过 `openTarget` 传入路径或 URL。
+///       - `split` / `splitSize` 配置贴边分栏，或用 `finderFrame` / `openWindowFrame` 分别布局窗口。
 ///       - `href=<url>` 表示点击打开链接。
 ///       - `disabled=true` 表示不可点击（置灰）。
 ///       - `primary=true` 标记工具栏普通点击优先直接执行的一级动作；⌥ 点击仍显示完整菜单。
@@ -180,13 +168,17 @@ enum PluginOutputParser {
 
         if let href = params["href"] {
             node.action = .href(href)
+        } else if let app = params["openApp"] {
+            node.action = .openApp(OpenAppCommand(bundleID: app, target: params["openTarget"],
+                                                  layout: WindowLayout(parameters: params),
+                                                  notifyOnFailure: params["notify"] != "false"))
         } else if let bash = params["bash"] ?? params["shell"] {
             node.action = .bash(BashCommand(path: bash,
                                             args: collectPositionalParams(params),
                                             terminal: TerminalChoice(parameter: params["terminal"]),
                                             notifyOnFailure: params["notify"] != "false",
                                             finderRename: params["finderRename"] == "true",
-                                            split: SplitDirection(parameter: params["split"])))
+                                            layout: WindowLayout(parameters: params)))
         } else if let terminal = TerminalChoice(parameter: params["terminal"]) {
             // 只有 terminal=、没有 bash=：打开终端并 cd 到当前目录，不执行命令
             node.action = .bash(BashCommand(path: "",
@@ -194,7 +186,7 @@ enum PluginOutputParser {
                                             terminal: terminal,
                                             notifyOnFailure: params["notify"] != "false",
                                             finderRename: false,
-                                            split: SplitDirection(parameter: params["split"])))
+                                            layout: WindowLayout(parameters: params)))
         }
 
         return node

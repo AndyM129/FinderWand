@@ -113,7 +113,7 @@ targets:
         SKIP_INSTALL: YES
         # 版本号需与主 App 的 Configs/Base.xcconfig 保持一致，否则 ValidateEmbeddedBinary 会告警；
         # CI 打包时由 xcodebuild 以 tag 版本统一覆盖两个 target
-        MARKETING_VERSION: "2.2.0"
+        MARKETING_VERSION: "2.3.0"
         CURRENT_PROJECT_VERSION: "1"
         # 主 App 与扩展使用同一张个人开发证书，保持 TCC 指定要求稳定。
         CODE_SIGN_STYLE: Manual
@@ -153,6 +153,7 @@ targets:
       - path: Sources/TerminalLaunchScript.swift
       - path: Sources/TerminalApp.swift
       - path: Sources/TerminalSplit.swift
+      - path: Sources/WindowLayout.swift
       - path: Sources/AppSettings.swift
       - path: Sources/SingleInstanceCoordinator.swift
       - path: Sources/MenuImageEncoder.swift
