@@ -6,6 +6,16 @@
     <description>FinderWand 应用内更新清单</description>
     <language>zh-CN</language>
     <item>
+      <title>FinderWand 2.3.0 预览版 · 菜单栏快捷键</title>
+      <link>https://github.com/AndyM129/FinderWand/releases/tag/v2.3.0-beta-3289307-20261225155411</link>
+      <sparkle:version>20261225155411</sparkle:version>
+      <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
+      <sparkle:channel>beta</sparkle:channel>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<p>菜单栏新增快捷键：⌘O 打开插件目录，⌘U 立即检查更新，⌥⌘U 切换自动检查更新，⌥⌘L 切换开机启动。</p><p><a href="https://github.com/AndyM129/FinderWand/releases/tag/v2.3.0-beta-3289307-20261225155411">查看完整更新说明</a></p>]]></description>
+      <enclosure url="https://github.com/AndyM129/FinderWand/releases/download/v2.3.0-beta-3289307-20261225155411/FinderWand-v2.3.0-beta-3289307-20261225155411.dmg" length="4018442" type="application/octet-stream" sparkle:edSignature="reWOd7ewsDDISOC+E1sNt6nh+D/phzOMgP3gGTrosfABcSbyYJemc7ZJRSeAChadVdoFWd0K79z5YX1FRH1NDg==" />
+    </item>
+    <item>
       <title>FinderWand 2.3.0 预览版</title>
       <link>https://github.com/AndyM129/FinderWand/releases/tag/v2.3.0-beta-495ddd2-20261225143213</link>
       <sparkle:version>20261225143213</sparkle:version>
