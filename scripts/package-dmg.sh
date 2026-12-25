@@ -121,7 +121,9 @@ if [[ -n "${FW_SPARKLE_FEED_URL:-}" || -n "${FW_SPARKLE_PUBLIC_KEY:-}" ]]; then
   plutil -replace SUFeedURL -string "$FW_SPARKLE_FEED_URL" "$PLIST"
   plutil -replace SUPublicEDKey -string "$FW_SPARKLE_PUBLIC_KEY" "$PLIST"
   plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
-  plutil -replace SUAllowsAutomaticUpdates -bool NO "$PLIST"
+  # 显示 Sparkle 的自动安装选项，默认由用户自行勾选。
+  plutil -replace SUAllowsAutomaticUpdates -bool YES "$PLIST"
+  plutil -replace SUAutomaticallyUpdate -bool NO "$PLIST"
   plutil -replace SUAllowsPackageUpdates -bool NO "$PLIST"
   plutil -replace SUVerifyUpdateBeforeExtraction -bool YES "$PLIST"
   plutil -replace SUAllowsKeyRotationBeforeExtraction -bool NO "$PLIST"
