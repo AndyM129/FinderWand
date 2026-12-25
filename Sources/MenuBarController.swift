@@ -50,7 +50,8 @@ final class MenuBarController: NSObject {
 
         // 按设计稿第 10 节的顺序；插件、工具栏等管理入口已迁入设置窗口
         menu.addItem(actionItem(title: "打开插件目录",
-                                action: #selector(openPluginDirectory)))
+                                action: #selector(openPluginDirectory),
+                                keyEquivalent: "o"))
         menu.addItem(actionItem(title: "打开应用设置…",
                                 action: #selector(showSettings),
                                 keyEquivalent: ","))
@@ -61,16 +62,21 @@ final class MenuBarController: NSObject {
         version.isEnabled = false
         menu.addItem(version)
         menu.addItem(actionItem(title: "立即检查更新",
-                                action: #selector(checkForUpdates)))
+                                action: #selector(checkForUpdates),
+                                keyEquivalent: "u"))
 
         // 与设置页「自动检查更新」共用同一开关
         let autoUpdate = actionItem(title: "自动检查更新",
-                                    action: #selector(toggleAutomaticUpdates))
+                                    action: #selector(toggleAutomaticUpdates),
+                                    keyEquivalent: "u",
+                                    keyEquivalentModifierMask: [.command, .option])
         autoUpdate.state = AppSettings.shared.automaticUpdateChecks ? .on : .off
         menu.addItem(autoUpdate)
 
         let launchItem = actionItem(title: "开机启动",
-                                    action: #selector(toggleLaunchAtLogin))
+                                    action: #selector(toggleLaunchAtLogin),
+                                    keyEquivalent: "l",
+                                    keyEquivalentModifierMask: [.command, .option])
         launchItem.state = LoginItemManager.shared.isEnabled ? .on : .off
         menu.addItem(launchItem)
 
@@ -90,8 +96,10 @@ final class MenuBarController: NSObject {
     /// 构建一个以 self 为 target 的菜单项
     private func actionItem(title: String,
                             action: Selector,
-                            keyEquivalent: String = "") -> NSMenuItem {
+                            keyEquivalent: String = "",
+                            keyEquivalentModifierMask: NSEvent.ModifierFlags = .command) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.keyEquivalentModifierMask = keyEquivalentModifierMask
         item.target = self
         return item
     }
