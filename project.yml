@@ -1,5 +1,6 @@
 name: FinderWand
 options:
+  developmentLanguage: zh-Hans
   bundleIdPrefix: io.github.andym129
   deploymentTarget:
     macOS: "14.0"
@@ -33,6 +34,8 @@ targets:
         type: folder
         buildPhase: resources
       - path: Resources/Sparkle-LICENSE.txt
+        buildPhase: resources
+      - path: Resources/Localizations
         buildPhase: resources
     # 按配置分别引入 xcconfig，区分 Dev 版与正式版
     configFiles:

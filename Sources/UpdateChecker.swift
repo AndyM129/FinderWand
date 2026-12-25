@@ -47,14 +47,6 @@ final class UpdateChecker {
         initialWork?.cancel()
         timer?.invalidate()
         timer = nil
-        let usesSparkle = MainActor.assumeIsolated {
-            guard SparkleUpdater.isConfigured else { return false }
-            SparkleUpdater.shared.updateSchedule()
-            return true
-        }
-        if usesSparkle {
-            return
-        }
         guard AppInfo.channel != "dev", AppSettings.shared.automaticUpdateChecks else { return }
 
         let work = DispatchWorkItem { [weak self] in
