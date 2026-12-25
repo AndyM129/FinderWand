@@ -1,11 +1,10 @@
 name: Build Check
 
-# 触发方式：推送到主要分支时只编译 Release（不签名、不打包），
-# 用于本地漏跑 Release 编译、打 tag 发版之前提前发现编译问题。
+# 推送到主要分支时运行 XCTest 并编译 Release。
 # 纯文档改动不触发；同一分支的旧运行被新推送取消，节省 macOS runner 分钟。
 on:
   push:
-    branches: [master, "feature/**", "fix/**", "chore/**"]
+    branches: [master, develop, "feature/**", "fix/**", "chore/**"]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
@@ -33,6 +32,17 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
+
+      - name: XCTest (Debug)
+        run: |
+          xcodebuild \
+            -project FinderWand.xcodeproj \
+            -scheme FinderWand \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath .build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet test
 
       - name: Build (Release, no signing)
         run: |

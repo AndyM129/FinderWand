@@ -1,4 +1,4 @@
-> 本文档定义在本项目 AI Coding 过程中必须遵守的要求。任何参与本项目的 AI 助手在开始工作前都应先阅读本文档，以及 `PRD.md`、`Plans & Progress.md`。
+> 按任务查阅对应章节。产品行为见 [PRD](PRD.md)，当前任务与历史进度见 [Plans & Progress](Plans%20%26%20Progress.md)，构建、测试与发版见 [README 第 6 节](README.md)。
 
 # 1、核心原则
 

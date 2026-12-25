@@ -199,6 +199,8 @@ echo "在终端打开 | terminal=true split=vertical primary=true"
 
 - 工程结构：主 App 源码在 `Sources/`，Finder Sync 扩展在 `FinderSyncExtension/`，两端共享代码在 `Shared/`（如 IPC 协议 `FWIPC.swift`）。
 - 本地编译：`./scripts/build.sh [Debug|Release]`（默认 Debug）。脚本内部先 `xcodegen generate` 再 `xcodebuild`，DerivedData 固定在 `./.build/DerivedData`。
+- FinderWand v2.3.0 起，完整构建日志保存在 `.build/logs/`，失败时终端显示关键诊断和日志路径。
+- 设置页回归：在 macOS 图形会话构建 Debug 后，运行 `python3 scripts/test-settings-shortcuts.py`。自检使用临时插件文件，覆盖粘贴、关闭、退出及未保存保护。
 - 在 Xcode 中开发：先 `xcodegen generate` 生成 `FinderWand.xcodeproj` 再打开。
 - Dev 版与正式版 bundle id、扩展显示名均不同（见 `project.yml`：Dev 版显示名 `FinderWand-Dev`），可与正式版共存、互不干扰。
 
@@ -221,7 +223,8 @@ echo "在终端打开 | terminal=true split=vertical primary=true"
 - 更新版本号与 `CHANGELOG.md`（版本号遵循语义化版本，变更按「新增/变更/修复…」分类）。
 - 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`，GitHub Actions（`.github/workflows/build-release.yml`）会自动构建并发布正式版 Release（`.dmg`）。
 - 手动触发 workflow（`workflow_dispatch`）可发布 beta 预发布版本。
-- 推送检查：`.github/workflows/build-check.yml` 在推送到 `master` / `feature|fix|chore/**` 时只编译 Release（不签名、不打包），纯文档改动不触发、同一分支的旧运行自动取消；用于打 tag 之前发现 Release 配置编译问题。
+- 推送检查：`.github/workflows/build-check.yml` 在推送到 `develop`、`master` 和功能分支时跑 Debug XCTest 与免签名 Release 编译，纯文档改动跳过。
+- 预览发布工作流持续排队时，确认该运行已取消，并在远端 `develop` 对应的干净工作树运行 `env CHANNEL=beta ./scripts/package-dmg.sh`。校验摘要通过后，以同一提交和产物 tag 创建 GitHub 预发布，上传 DMG 与 SHA-256，再核对远端 tag 指向、预发布标记与附件。
 - 本地打包 `.dmg`：`scripts/package-dmg.sh`（本机因 TCC 限制 `hdiutil` 可能失败，正式产物以 CI 为准）。
 - 注：插件（默认 `~/.config/FinderWandPlugins/` 下）是独立仓库、独立版本，与 App 发版无关。
 

@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
+        if let path = ProcessInfo.processInfo.environment["FW_SETTINGS_SMOKE_TEST"] {
+            DispatchQueue.main.async { self.settingsWindowController.runShortcutSmokeTest(scriptPath: path) }
+            return
+        }
         // 独立测试包只运行更新器，避免修改日常开发版的插件、权限和登录项状态。
         if Bundle.main.bundleIdentifier == "io.github.andym129.sparkle-test.finder-wand" {
             SparkleUpdater.shared.start { true }

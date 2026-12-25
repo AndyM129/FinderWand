@@ -33,11 +33,19 @@ echo "==> 生成 Xcode 工程"
 xcodegen generate
 
 # 编译
-echo "==> 开始编译"
-xcodebuild \
+mkdir -p "$ROOT/.build/logs"
+BUILD_LOG="$(mktemp "$ROOT/.build/logs/build.XXXXXXXX")"
+echo "==> 开始编译，日志：$BUILD_LOG"
+if xcodebuild \
   -project FinderWand.xcodeproj \
   -scheme FinderWand \
   -configuration "$CONFIG" \
   -derivedDataPath "$DERIVED_DATA" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-  build
+  build >"$BUILD_LOG" 2>&1; then
+  echo "==> 构建通过 ($CONFIG)"
+else
+  BUILD_STATUS=$?
+  grep -m 15 -E '(^|[[:space:]])(fatal )?error:' "$BUILD_LOG" >&2 || tail -n 30 "$BUILD_LOG" >&2
+  exit "$BUILD_STATUS"
+fi

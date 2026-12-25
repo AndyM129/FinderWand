@@ -131,6 +131,8 @@ final class PluginDetailSettingsViewController: SettingsPageViewController, NSTe
     override var hasUnsavedChanges: Bool { isDirty }
 
     #if DEBUG
+    func startShortcutSmokeEditing() { toggleEditing() }
+
     /// 调试自检：依次切换每个标签页，汇报摘要→标签栏、标签栏→内容的实际间距，以及键值行高度
     func debugMeasureTabs() -> String {
         // 先把首个标签页也走一遍完整重建与布局，保证四个标签页的测量条件一致

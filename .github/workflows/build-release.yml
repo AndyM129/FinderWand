@@ -7,6 +7,7 @@ on:
   push:
     tags:
       - "v*"
+      - "!v*-beta-*"
   workflow_dispatch:
     inputs:
       version:

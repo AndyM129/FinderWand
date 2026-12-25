@@ -18,6 +18,10 @@ ROOT="${SCRIPT_DIR:h}"
 cd "$ROOT"
 
 CHANNEL="${CHANNEL:-stable}"
+if [[ "$CHANNEL" != stable && "$CHANNEL" != beta ]]; then
+  print -u2 'CHANNEL 必须为 stable 或 beta。'
+  exit 1
+fi
 MARKETING_VERSION="${MARKETING_VERSION:-}"
 
 APP_NAME="FinderWand"
@@ -81,10 +85,32 @@ else
 fi
 
 # 注入构建渠道与元信息，供 App 内版本显示（M2 使用）
+EXPECTED_LABEL="v$SHORT_VER"
+if [[ "$CHANNEL" == beta ]]; then
+  EXPECTED_LABEL="v$SHORT_VER-beta-$GIT_SHA-$TIMESTAMP"
+fi
+if [[ "$LABEL" != "$EXPECTED_LABEL" || ! "$SHORT_VER" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
+  print -u2 "发布标签 $LABEL、渠道 $CHANNEL 与版本 $SHORT_VER 不一致。"
+  exit 1
+fi
 plutil -replace FWBuildChannel -string "$CHANNEL" "$PLIST"
 plutil -replace FWGitCommit -string "$GIT_SHA" "$PLIST"
 plutil -replace FWBuildTimestamp -string "$TIMESTAMP" "$PLIST"
 plutil -replace FWReleaseTag -string "$LABEL" "$PLIST"
+
+verify_metadata() {
+  local field="$1" expected="$2" actual
+  actual="$(plutil -extract "$field" raw "$PLIST")"
+  if [[ "$actual" != "$expected" ]]; then
+    print -u2 "发布元信息 $field 不匹配，预期 $expected，实际 $actual。"
+    return 1
+  fi
+}
+
+verify_metadata FWBuildChannel "$CHANNEL"
+verify_metadata FWGitCommit "$GIT_SHA"
+verify_metadata FWBuildTimestamp "$TIMESTAMP"
+verify_metadata FWReleaseTag "$LABEL"
 
 # 公钥与 HTTPS 更新清单地址必须同时配置。私钥只用于签署发布产物。
 if [[ -n "${FW_SPARKLE_FEED_URL:-}" || -n "${FW_SPARKLE_PUBLIC_KEY:-}" ]]; then
@@ -247,4 +273,12 @@ rm -f "$RW_DMG"
 
 rm -rf "$STAGING"
 
+ARCHITECTURES="$(lipo -archs "$APP/Contents/MacOS/$APP_NAME")"
+if [[ " $ARCHITECTURES " != *" arm64 "* || " $ARCHITECTURES " != *" x86_64 "* ]]; then
+  print -u2 "安装包缺少通用架构：$ARCHITECTURES"
+  exit 1
+fi
+hdiutil verify "$DMG" >/dev/null
+(cd "$DIST" && shasum -a 256 -c "${DMG:t}.sha256")
 echo "==> 打包完成: $DMG"
+echo "==> 发布校验通过 | commit=$GIT_SHA | channel=$CHANNEL | tag=$LABEL | arch=$ARCHITECTURES | 签名、DMG、SHA-256 已验证"

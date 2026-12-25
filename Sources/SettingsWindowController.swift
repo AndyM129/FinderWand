@@ -75,6 +75,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     #if DEBUG
+    func runShortcutSmokeTest(scriptPath: String) {
+        guard let window else { exit(1) }
+        let entry = URL(fileURLWithPath: scriptPath)
+        let plugin = PluginService.InstalledPlugin(id: "ShortcutFixture", entryURL: entry,
+                                                   metadata: PluginMetadataStore.metadata(forEntry: entry))
+        let page = PluginDetailSettingsViewController(plugin: plugin, actions: actions)
+        installPage(page, title: plugin.id)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        page.startShortcutSmokeEditing()
+        DispatchQueue.main.async { SettingsShortcutSmokeTest.run(window: window, page: page) }
+    }
+
     /// 调试自检：打开某插件详情页并汇报正文布局结果，用于在无法截图时确认页面不是空白。
     func debugInspectPluginDetail(path: String) -> String {
         if path == "a11y" {
@@ -357,6 +370,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 title = SettingsPage.plugins.title
             }
         }
+        installPage(controller, title: title)
+    }
+
+    private func installPage(_ controller: NSViewController, title: String) {
         pageTitle.stringValue = title
         updateHeader(for: controller)
         // 移除内容区里的所有旧页面视图；只移除记录中的上一页会在引用丢失时留下残影，叠在新页面上
