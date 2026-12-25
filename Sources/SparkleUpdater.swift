@@ -8,8 +8,9 @@ final class SparkleUpdater: NSObject, SPUUpdaterDelegate {
 
     private var controller: SPUStandardUpdaterController?
     private var canInstall: (() -> Bool)?
+    private var configurationError: NSError?
 
-    static var isConfigured: Bool {
+    private static var isConfigured: Bool {
         guard let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
               let url = URL(string: feed), let host = url.host, !host.isEmpty,
               let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
@@ -21,20 +22,36 @@ final class SparkleUpdater: NSObject, SPUUpdaterDelegate {
     }
 
     func start(canInstall: @escaping () -> Bool) {
-        guard Self.isConfigured, controller == nil else { return }
+        guard controller == nil else { return }
         self.canInstall = canInstall
         let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
         self.controller = controller
-        controller.startUpdater()
-        updateSchedule()
+        guard Self.isConfigured else {
+            configurationError = NSError(domain: "FinderWand.Update", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "此构建尚未配置软件更新。",
+                NSLocalizedRecoverySuggestionErrorKey: "请通过 FinderWand 的 GitHub Releases 查看可用版本。"
+            ])
+            return
+        }
+        do {
+            try controller.updater.start()
+            updateSchedule()
+        } catch {
+            configurationError = error as NSError
+        }
     }
 
     func checkForUpdates() {
-        controller?.checkForUpdates(nil)
+        guard let controller else { return }
+        if let configurationError {
+            controller.userDriver.showUpdaterError(configurationError, acknowledgement: {})
+        } else {
+            controller.checkForUpdates(nil)
+        }
     }
 
     func updateSchedule() {
-        guard let updater = controller?.updater else { return }
+        guard configurationError == nil, let updater = controller?.updater else { return }
         updater.automaticallyChecksForUpdates = AppInfo.channel != "dev" && AppSettings.shared.automaticUpdateChecks
         updater.updateCheckInterval = TimeInterval(AppSettings.shared.updateCheckIntervalDays * 86_400)
         updater.resetUpdateCycleAfterShortDelay()

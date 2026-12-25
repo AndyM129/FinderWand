@@ -100,7 +100,12 @@ jobs:
           MARKETING_VERSION: ${{ steps.meta.outputs.version }}
           FW_BUILD_TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
           LABEL: ${{ steps.meta.outputs.tag }}
-        run: ./scripts/package-dmg.sh
+        run: |
+          if [ -z "$FW_SPARKLE_FEED_URL" ] || [ -z "$FW_SPARKLE_PUBLIC_KEY" ]; then
+            echo "::error::发布需要配置 FW_SPARKLE_FEED_URL 和 FW_SPARKLE_PUBLIC_KEY。"
+            exit 1
+          fi
+          ./scripts/package-dmg.sh
 
       # 更新说明取自 CHANGELOG.md 对应版本一节，App 内「软件更新」窗口会显示它
       - name: Release notes

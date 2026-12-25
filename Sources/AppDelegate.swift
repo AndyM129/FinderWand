@@ -66,8 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         // 独立测试包只运行更新器，避免修改日常开发版的插件、权限和登录项状态。
-        if Bundle.main.bundleIdentifier == "io.github.andym129.sparkle-test.finder-wand",
-           SparkleUpdater.isConfigured {
+        if Bundle.main.bundleIdentifier == "io.github.andym129.sparkle-test.finder-wand" {
             SparkleUpdater.shared.start { true }
             SparkleUpdater.shared.checkForUpdates()
             return
@@ -78,10 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.settingsWindowController.showSettings()
         }, openInstalledPlugin: { [weak self] id in
             self?.settingsWindowController.showInstalledPlugin(id: id)
-        }, canInstallUpdateAutomatically: { [weak self] in
-            self?.settingsWindowController.hasUnsavedChanges == false
-        }, canInstallUpdate: { [weak self] in
-            self?.settingsWindowController.canLeaveCurrentPage() == true
         })
         // 监听 Finder Sync 扩展的菜单构建与动作请求
         PluginService.shared.start()
@@ -94,13 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateInstaller.shared.announceIfUpdated()
         // 首次运行默认开启开机自启
         LoginItemManager.shared.enableOnFirstRunIfNeeded()
-        // 自动静默检查更新，发现新版本时通知
-        if SparkleUpdater.isConfigured {
-            SparkleUpdater.shared.start { [weak self] in
-                self?.settingsWindowController.canLeaveCurrentPage() == true
-            }
-        } else {
-            UpdateChecker.shared.restartAutomaticChecks()
+        SparkleUpdater.shared.start { [weak self] in
+            self?.settingsWindowController.canLeaveCurrentPage() == true
         }
 
         #if DEBUG

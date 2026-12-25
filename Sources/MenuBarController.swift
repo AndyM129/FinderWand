@@ -11,23 +11,15 @@ final class MenuBarController: NSObject {
     /// 插件详情窗口控制器（打开时强引用持有，关闭后释放）
     private var detailWindowController: PluginDetailWindowController?
 
-    /// 软件更新窗口控制器（打开时强引用持有，关闭后释放）
-    private var updateWindowController: UpdateWindowController?
-
     /// 打开设置窗口由 AppDelegate 持有并管理，避免菜单栏控制器承担窗口生命周期。
     private let openSettings: () -> Void
     private let openInstalledPlugin: (String) -> Void
-    private let canInstallUpdateAutomatically: () -> Bool
-    private let canInstallUpdate: () -> Bool
     static let pluginsDidChangeNotification = Notification.Name("FinderWandPluginsDidChange")
 
-    init(openSettings: @escaping () -> Void, openInstalledPlugin: @escaping (String) -> Void,
-         canInstallUpdateAutomatically: @escaping () -> Bool, canInstallUpdate: @escaping () -> Bool) {
+    init(openSettings: @escaping () -> Void, openInstalledPlugin: @escaping (String) -> Void) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.openSettings = openSettings
         self.openInstalledPlugin = openInstalledPlugin
-        self.canInstallUpdateAutomatically = canInstallUpdateAutomatically
-        self.canInstallUpdate = canInstallUpdate
         super.init()
         configureButton()
 
@@ -36,14 +28,6 @@ final class MenuBarController: NSObject {
         menu.delegate = self
         statusItem.menu = menu
         populateMenu(menu)
-
-        // 点击「有新版本」通知：重新检查并弹出更新窗口
-        UserNotifier.shared.register(action: UpdateChecker.showUpdateAction) { [weak self] in
-            self?.checkForUpdates()
-        }
-        UpdateChecker.shared.onAutomaticCheck = { [weak self] in
-            self?.runUpdateCheck(automatic: true)
-        }
     }
 
     /// 配置菜单栏按钮图标
@@ -80,7 +64,7 @@ final class MenuBarController: NSObject {
                                 action: #selector(checkForUpdates)))
 
         // 与设置页「自动检查更新」共用同一开关
-        let autoUpdate = actionItem(title: "自动更新",
+        let autoUpdate = actionItem(title: "自动检查更新",
                                     action: #selector(toggleAutomaticUpdates))
         autoUpdate.state = AppSettings.shared.automaticUpdateChecks ? .on : .off
         menu.addItem(autoUpdate)
@@ -99,7 +83,7 @@ final class MenuBarController: NSObject {
 
     @objc private func toggleAutomaticUpdates() {
         AppSettings.shared.setAutomaticUpdateChecks(!AppSettings.shared.automaticUpdateChecks)
-        UpdateChecker.shared.restartAutomaticChecks()
+        MainActor.assumeIsolated { SparkleUpdater.shared.updateSchedule() }
         if let menu = statusItem.menu { populateMenu(menu) }
     }
 
@@ -583,57 +567,9 @@ final class MenuBarController: NSObject {
         NSWorkspace.shared.open(AppInfo.repositoryURL)
     }
 
-    /// 从菜单栏和设置页进入当前构建的更新流程。
+    /// 菜单栏与设置页共用 Sparkle 的检查入口。
     @objc func checkForUpdates() {
-        MainActor.assumeIsolated {
-            if SparkleUpdater.isConfigured {
-                SparkleUpdater.shared.checkForUpdates()
-            } else {
-                runUpdateCheck(automatic: false)
-            }
-        }
-    }
-
-    /// 检查更新。手动检查先显示「检查中」窗口；自动检查只在发现可用版本时打扰用户。
-    /// 开启「以后自动下载并安装」时，发现新版本直接进入下载阶段。
-    func runUpdateCheck(automatic: Bool) {
-        if let window = updateWindowController {
-            window.bringToFront()
-            return
-        }
-        let controller = UpdateWindowController()
-        controller.canInstallAutomatically = canInstallUpdateAutomatically
-        controller.canInstall = canInstallUpdate
-        var cancelled = false
-        controller.onCancelCheck = { cancelled = true }
-        if !automatic {
-            updateWindowController = controller
-            controller.show(stage: .checking) { [weak self] in self?.updateWindowController = nil }
-        }
-
-        UpdateChecker.shared.check { [weak self] result in
-            guard let self, !cancelled else { return }
-            switch result {
-            case .updateAvailable(let update):
-                if automatic, AppSettings.shared.skippedUpdateVersion == update.version { return }
-                if automatic {
-                    self.updateWindowController = controller
-                    controller.show(stage: .found(update)) { [weak self] in self?.updateWindowController = nil }
-                } else {
-                    controller.apply(.found(update))
-                }
-                if !AppInfo.isDevelopmentBuild, AppSettings.shared.autoInstallUpdates, update.downloadURL != nil,
-                   UpdateInstaller.shared.preflightProblem() == nil {
-                    controller.beginDownload(update, installAutomatically: true)
-                }
-            case .upToDate:
-                guard !automatic else { return }
-                controller.apply(.upToDate)
-            case .failed(let message):
-                guard !automatic else { return }
-                controller.apply(.failed(message, nil))
-            }
-        }
+        MainActor.assumeIsolated { SparkleUpdater.shared.checkForUpdates() }
     }
 
     /// 切换开机自动运行
