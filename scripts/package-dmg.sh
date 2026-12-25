@@ -86,6 +86,21 @@ plutil -replace FWGitCommit -string "$GIT_SHA" "$PLIST"
 plutil -replace FWBuildTimestamp -string "$TIMESTAMP" "$PLIST"
 plutil -replace FWReleaseTag -string "$LABEL" "$PLIST"
 
+# 公钥与 HTTPS 更新清单地址必须同时配置。私钥只用于签署发布产物。
+if [[ -n "${FW_SPARKLE_FEED_URL:-}" || -n "${FW_SPARKLE_PUBLIC_KEY:-}" ]]; then
+  if [[ "${FW_SPARKLE_FEED_URL:-}" != https://?* || ! "${FW_SPARKLE_PUBLIC_KEY:-}" =~ '^[A-Za-z0-9+/]{43}=$' ]]; then
+    print -u2 'Sparkle 需要 HTTPS 更新清单地址和有效的 EdDSA 公钥。'
+    exit 1
+  fi
+  plutil -replace SUFeedURL -string "$FW_SPARKLE_FEED_URL" "$PLIST"
+  plutil -replace SUPublicEDKey -string "$FW_SPARKLE_PUBLIC_KEY" "$PLIST"
+  plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
+  plutil -replace SUAllowsAutomaticUpdates -bool NO "$PLIST"
+  plutil -replace SUAllowsPackageUpdates -bool NO "$PLIST"
+  plutil -replace SUVerifyUpdateBeforeExtraction -bool YES "$PLIST"
+  plutil -replace SUAllowsKeyRotationBeforeExtraction -bool NO "$PLIST"
+fi
+
 # 修改了 App 顶层 Info.plist 后需重新签名。
 # 从内到外签名（禁止 --deep）：
 #   1. 先重签内嵌扩展，并显式带上其 entitlements（含 app-sandbox），

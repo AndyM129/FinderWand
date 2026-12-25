@@ -42,16 +42,19 @@ final class UpdateChecker {
     /// 自动检查发现更新时的处理方；由菜单栏控制器注入，统一进入「软件更新」窗口
     var onAutomaticCheck: (() -> Void)?
 
-    /// 开始自动静默检查：发现新版本时发一条系统通知（点击后弹出更新窗口），已是最新或失败时不打扰
-    /// 本地开发构建（channel 为 dev）版本号不代表发布版本，不做自动检查。
-    func startAutomaticChecks() {
-        restartAutomaticChecks()
-    }
-
+    /// 根据当前构建和用户设置刷新更新检查计划。
     func restartAutomaticChecks() {
         initialWork?.cancel()
         timer?.invalidate()
         timer = nil
+        let usesSparkle = MainActor.assumeIsolated {
+            guard SparkleUpdater.isConfigured else { return false }
+            SparkleUpdater.shared.updateSchedule()
+            return true
+        }
+        if usesSparkle {
+            return
+        }
         guard AppInfo.channel != "dev", AppSettings.shared.automaticUpdateChecks else { return }
 
         let work = DispatchWorkItem { [weak self] in
