@@ -20,6 +20,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         removeToolbarButton: { [weak self] plugin in self?.menuBarController?.removeToolbarButton(plugin: plugin) }
     ))
 
+    /// 菜单栏应用也需要注册主菜单，AppKit 才能将标准快捷键交给当前窗口及其响应链。
+    func installMainMenu(on application: NSApplication) {
+        let menu = NSMenu()
+
+        func addMenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem()
+            let submenu = NSMenu(title: title)
+            menu.addItem(item)
+            item.submenu = submenu
+            return submenu
+        }
+
+        let appMenu = addMenu("FinderWand")
+        appMenu.addItem(withTitle: "退出 FinderWand…", action: #selector(confirmQuit), keyEquivalent: "q").target = self
+
+        let fileMenu = addMenu("文件")
+        fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        let editMenu = addMenu("编辑")
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
+        application.mainMenu = menu
+    }
+
+    @objc private func confirmQuit() {
+        guard NSApp.modalWindow == nil, NSApp.keyWindow?.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "退出 FinderWand？"
+        let quit = alert.addButton(withTitle: "退出")
+        let cancel = alert.addButton(withTitle: "取消")
+        quit.keyEquivalent = ""
+        cancel.keyEquivalent = "\r"
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSApp.terminate(nil)
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         settingsWindowController.canLeaveCurrentPage() ? .terminateNow : .terminateCancel
     }
