@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>FinderWand 更新</title>
+    <link>https://github.com/AndyM129/FinderWand/releases</link>
+    <description>FinderWand 应用内更新清单</description>
+    <language>zh-CN</language>
+    <item>
+      <title>FinderWand 2.3.0 预览版</title>
+      <link>https://github.com/AndyM129/FinderWand/releases/tag/v2.3.0-beta-495ddd2-20261225143213</link>
+      <sparkle:version>20261225143213</sparkle:version>
+      <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
+      <sparkle:channel>beta</sparkle:channel>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<p>Sparkle 接管更新弹窗并默认显示简体中文。菜单栏和设置页继续提供「检查更新」。</p><p>此版本还包含通用窗口布局及 Finder 菜单与设置页修复。</p><p><a href="https://github.com/AndyM129/FinderWand/releases/tag/v2.3.0-beta-495ddd2-20261225143213">查看完整更新说明</a></p>]]></description>
+      <enclosure url="https://github.com/AndyM129/FinderWand/releases/download/v2.3.0-beta-495ddd2-20261225143213/FinderWand-v2.3.0-beta-495ddd2-20261225143213.dmg" length="4019265" type="application/octet-stream" sparkle:edSignature="J8+108NmdO/R6cYG/1nsMiBR8/4h7qK9lN1m/bfV5aDaamfkpYaTAB2XLcQiyUzJgzkmRHvrEmfbuq5rUaPEAg==" />
+    </item>
+  </channel>
+</rss>
