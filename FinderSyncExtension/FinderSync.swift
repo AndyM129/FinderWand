@@ -63,20 +63,35 @@ class FinderSync: FIFinderSync {
     /// 右键菜单：向主 App 请求菜单规格并构建
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
         let menu = NSMenu(title: "")
+        guard let channel = FinderMenuChannel.allCases.first(where: { $0.extensionID == Bundle.main.bundleIdentifier }) else {
+            return menu
+        }
+        let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap { app in
+            app.isTerminated ? nil : app.bundleIdentifier
+        })
+        let hosts = Set(FinderMenuChannel.allCases.filter { runningIDs.contains($0.hostID) })
+        // 正在回调的扩展必然可用。对端只在系统已拉起其扩展时参与，避免把已安装但关闭的扩展选中。
+        let extensions = Set(FinderMenuChannel.allCases.filter { $0 == channel || runningIDs.contains($0.extensionID) })
+        switch FinderMenuRouting.resolve(channel: channel, runningHosts: hosts, availableExtensions: extensions) {
+        case .hidden:
+            return menu
+        case .launch:
+            let item = NSMenuItem(title: "启动 \(channel.displayName)", action: #selector(launchHostApp(_:)), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+            return menu
+        case .build:
+            break
+        }
 
         guard let items = requestMenuSpec(menuKind: Self.menuKindName(menuKind)) else {
-            // 无响应/超时：主 App 大概率未启动，给出引导，点击即启动主 App
-            let launchItem = NSMenuItem(title: "请先启动 FinderWand（点击启动）",
-                                        action: #selector(launchHostApp(_:)),
-                                        keyEquivalent: "")
-            launchItem.target = self
-            menu.addItem(launchItem)
+            menu.addItem(placeholderItem(title: "\(channel.displayName)（菜单暂未响应）"))
             return menu
         }
 
         guard !items.isEmpty else {
             // 有响应但无菜单项：主 App 在运行，只是当前无插件输出可显示项
-            menu.addItem(placeholderItem(title: "FinderWand（无可用菜单）"))
+            menu.addItem(placeholderItem(title: "\(channel.displayName)（无可用菜单）"))
             return menu
         }
 

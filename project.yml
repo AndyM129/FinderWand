@@ -160,6 +160,7 @@ targets:
       - path: Sources/SettingsNavigation.swift
       - path: Sources/PluginReorderHandle.swift
       - path: Shared/FWIPC.swift
+      - path: Shared/FinderMenuRouting.swift
       - path: Shared/MenuItemImage.swift
     settings:
       base:
