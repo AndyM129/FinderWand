@@ -94,6 +94,8 @@ jobs:
 
       - name: Package DMG
         env:
+          FW_SPARKLE_FEED_URL: ${{ vars.FW_SPARKLE_FEED_URL }}
+          FW_SPARKLE_PUBLIC_KEY: ${{ vars.FW_SPARKLE_PUBLIC_KEY }}
           CHANNEL: ${{ steps.meta.outputs.channel }}
           MARKETING_VERSION: ${{ steps.meta.outputs.version }}
           FW_BUILD_TIMESTAMP: ${{ steps.meta.outputs.timestamp }}

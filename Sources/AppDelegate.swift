@@ -25,6 +25,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // 独立测试包只运行更新器，避免修改日常开发版的插件、权限和登录项状态。
+        if Bundle.main.bundleIdentifier == "io.github.andym129.sparkle-test.finder-wand",
+           SparkleUpdater.isConfigured {
+            SparkleUpdater.shared.start { true }
+            SparkleUpdater.shared.checkForUpdates()
+            return
+        }
+        #endif
         ToolbarButtonManager.shared.start()
         menuBarController = MenuBarController(openSettings: { [weak self] in
             self?.settingsWindowController.showSettings()
@@ -47,7 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 首次运行默认开启开机自启
         LoginItemManager.shared.enableOnFirstRunIfNeeded()
         // 自动静默检查更新，发现新版本时通知
-        UpdateChecker.shared.startAutomaticChecks()
+        if SparkleUpdater.isConfigured {
+            SparkleUpdater.shared.start { [weak self] in
+                self?.settingsWindowController.canLeaveCurrentPage() == true
+            }
+        } else {
+            UpdateChecker.shared.restartAutomaticChecks()
+        }
 
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "FWDebugShowSettingsOnLaunch") {

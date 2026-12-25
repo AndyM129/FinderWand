@@ -583,9 +583,15 @@ final class MenuBarController: NSObject {
         NSWorkspace.shared.open(AppInfo.repositoryURL)
     }
 
-    /// 检查更新：查询 GitHub 最新正式版并提示
+    /// 从菜单栏和设置页进入当前构建的更新流程。
     @objc func checkForUpdates() {
-        runUpdateCheck(automatic: false)
+        MainActor.assumeIsolated {
+            if SparkleUpdater.isConfigured {
+                SparkleUpdater.shared.checkForUpdates()
+            } else {
+                runUpdateCheck(automatic: false)
+            }
+        }
     }
 
     /// 检查更新。手动检查先显示「检查中」窗口；自动检查只在发现可用版本时打扰用户。

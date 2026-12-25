@@ -1545,21 +1545,18 @@ final class AboutSettingsViewController: SettingsPageViewController {
         automatic.state = AppSettings.shared.automaticUpdateChecks ? .on : .off
         automatic.target = self
         automatic.action = #selector(toggleAutomaticUpdates(_:))
-        addCard(title: "自动检查更新", subtitle: "发现新版本时发送通知。开发构建不会自动检查。", control: automatic)
+        let automaticDescription = SparkleUpdater.isConfigured
+            ? "定期检查并提示新版本。开发构建不会自动检查。"
+            : "发现新版本时发送通知。开发构建不会自动检查。"
+        addCard(title: "自动检查更新", subtitle: automaticDescription, control: automatic)
         addCard(title: "检查频率", subtitle: "仅在自动检查开启时生效。", control: updateFrequencyPopup())
         let preview = smallSwitch()
         preview.state = AppSettings.shared.receivePreviewUpdates ? .on : .off
         preview.target = self
         preview.action = #selector(togglePreviewUpdates(_:))
         addCard(title: "接收预览版", subtitle: "正式版也会检查更新的预发布版本。", control: preview)
-        let autoInstall = smallSwitch()
-        autoInstall.state = AppSettings.shared.autoInstallUpdates ? .on : .off
-        autoInstall.target = self
-        autoInstall.action = #selector(toggleAutoInstall(_:))
-        addCard(title: "自动下载并安装", subtitle: "发现新版本后自动下载，下载完成后由你确认重启。", control: autoInstall)
-        if let skipped = AppSettings.shared.skippedUpdateVersion {
-            addCard(title: "已跳过 v\(skipped)", subtitle: "自动检查不再提醒该版本。",
-                    control: button("恢复提醒", action: #selector(clearSkipped)))
+        if !SparkleUpdater.isConfigured {
+            addLegacyUpdateOptions()
         }
         addCard(title: "发布说明", subtitle: AppInfo.releaseURL.absoluteString,
                 control: symbolButton("arrow.up.right.square", label: "打开 Release", action: #selector(openRelease)))
@@ -1568,6 +1565,18 @@ final class AboutSettingsViewController: SettingsPageViewController {
                 control: symbolButton("arrow.up.right.square", label: "打开 GitHub", action: #selector(openRepository)))
         for item in OpenSourceLicenses.items {
             addCard(title: item.name, subtitle: item.license) { NSWorkspace.shared.open(item.url) }
+        }
+    }
+
+    private func addLegacyUpdateOptions() {
+        let autoInstall = smallSwitch()
+        autoInstall.state = AppSettings.shared.autoInstallUpdates ? .on : .off
+        autoInstall.target = self
+        autoInstall.action = #selector(toggleAutoInstall(_:))
+        addCard(title: "自动下载并安装", subtitle: "发现新版本后自动下载，下载完成后由你确认重启。", control: autoInstall)
+        if let skipped = AppSettings.shared.skippedUpdateVersion {
+            addCard(title: "已跳过 v\(skipped)", subtitle: "自动检查不再提醒该版本。",
+                    control: button("恢复提醒", action: #selector(clearSkipped)))
         }
     }
 
@@ -1587,7 +1596,9 @@ final class AboutSettingsViewController: SettingsPageViewController {
     }
 
     @objc private func togglePreviewUpdates(_ sender: NSSwitch) {
-        AppSettings.shared.setReceivePreviewUpdates(sender.state == .on)
+        if AppSettings.shared.setReceivePreviewUpdates(sender.state == .on), SparkleUpdater.isConfigured {
+            SparkleUpdater.shared.updateSchedule()
+        }
     }
 
     private func updateFrequencyPopup() -> NSPopUpButton {
