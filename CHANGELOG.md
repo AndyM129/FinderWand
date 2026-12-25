@@ -10,7 +10,8 @@
 
 - 通用窗口布局：插件可用 `split` / `splitSize` 按点数、百分比或分数指定边缘分栏，也可用 `finderFrame` / `openWindowFrame` 分别控制 Finder 与新窗口。
 - 通用 App 打开：插件可用 `openApp` / `openTarget` 打开任意 App、路径或 URL，并在能唯一识别新窗口时应用布局。
-- v2.3.0 接入 Sparkle 更新框架。配置更新清单和签名公钥后可使用 Sparkle，当前预览包沿用 GitHub Releases 检查更新。
+- v2.3.0 预览版通过 Sparkle 检查、下载和安装更新，更新窗口默认显示简体中文。菜单栏和设置页均可检查更新。
+- v2.3.0 菜单栏新增快捷键：⌘O 打开插件目录，⌘U 立即检查更新，⌥⌘U 切换自动检查更新，⌥⌘L 切换开机启动。
 
 ## 1.2、变更
 
