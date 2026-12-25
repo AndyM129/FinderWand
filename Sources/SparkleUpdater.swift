@@ -28,8 +28,8 @@ final class SparkleUpdater: NSObject, SPUUpdaterDelegate {
         self.controller = controller
         guard Self.isConfigured else {
             configurationError = NSError(domain: "FinderWand.Update", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "此构建尚未配置软件更新。",
-                NSLocalizedRecoverySuggestionErrorKey: "请通过 FinderWand 的 GitHub Releases 查看可用版本。"
+                NSLocalizedDescriptionKey: NSLocalizedString("update.configuration.missing", comment: "缺少更新配置时的提示"),
+                NSLocalizedRecoverySuggestionErrorKey: NSLocalizedString("update.configuration.recovery", comment: "缺少更新配置时的下载指引")
             ])
             return
         }
