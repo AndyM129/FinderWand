@@ -59,14 +59,15 @@ struct SystemTerminalDriver: TerminalDriver {
             set scriptFile to (POSIX file scriptPath) as alias
             set previousIDs to {}
             if application id "com.apple.Terminal" is running then
-                tell application id "com.apple.Terminal" to set previousIDs to id of every window
+                tell application id "com.apple.Terminal" to set previousIDs to get id of every window
             end if
             tell application id "com.apple.Terminal"
                 open scriptFile
                 set newID to missing value
                 repeat 20 times
                     set newIDs to {}
-                    repeat with windowID in (id of every window)
+                    set currentIDs to get id of every window
+                    repeat with windowID in currentIDs
                         if (contents of windowID) is not in previousIDs then set end of newIDs to contents of windowID
                     end repeat
                     if (count of newIDs) > 1 then exit repeat

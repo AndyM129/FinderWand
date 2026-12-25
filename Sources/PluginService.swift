@@ -474,6 +474,9 @@ final class PluginService {
                 let warning = try WindowLayoutEngine.open(command, prepared: prepared, run: runAppleScript)
                 appendActionLog(invocation, summary: summary, status: 0, output: warning ?? "已打开应用",
                                 level: warning == nil ? FWRunLogLevel.info : FWRunLogLevel.warn, action: "openApp")
+                if let warning, command.notifyOnFailure {
+                    UserNotifier.notify(title: "⚠️ 窗口布局未完成", body: warning, openURL: AppInfo.logFileURL)
+                }
             } catch {
                 appendActionLog(invocation, summary: summary, status: -1, output: error.localizedDescription,
                                 event: FWRunLogEvent.failure, level: FWRunLogLevel.error, action: "openApp")

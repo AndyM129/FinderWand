@@ -31,8 +31,8 @@ final class WindowLayoutTests: XCTestCase {
         let cases: [(String, String, CGFloat, CGFloat)] = [
             ("left", "300", 0, 0),
             ("right", "300", 900, 0),
-            ("top", "200", 0, 200),
-            ("bottom", "200", 800, 200),
+            ("top", "200", 0, 0),
+            ("bottom", "200", 0, 800),
             ("true", "50%", 0, 500),
             ("vertical", "50%", 0, 500),
             ("horizontal", "50%", 600, 0)
