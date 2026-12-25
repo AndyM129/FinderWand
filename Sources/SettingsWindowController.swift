@@ -30,9 +30,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     init(actions: SettingsActions) {
         self.actions = actions
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsLayout.initialWindowSize),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = SettingsWindow(contentRect: NSRect(origin: .zero, size: SettingsLayout.initialWindowSize),
+                                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                    backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "FinderWand 设置"
         window.titleVisibility = .hidden
@@ -307,6 +307,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) { updateTitlebarAlignment() }
     func windowDidBecomeKey(_ notification: Notification) { updateTitlebarAlignment() }
 
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame: NSRect) -> NSRect {
+        (window as? SettingsWindow)?.titlebarDoubleClickFillFrame ?? defaultFrame
+    }
+
     private func show(route: SettingsRoute, recordHistory: Bool, checkLeave: Bool = true) {
         guard !checkLeave || canLeaveCurrentPage() else {
             sidebar.select(page: history.current.rootPage)
@@ -464,6 +468,45 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     var hasUnsavedChanges: Bool {
         (detailViewController as? SettingsPageViewController)?.hasUnsavedChanges ?? false
+    }
+}
+
+private final class SettingsWindow: NSWindow {
+    fileprivate private(set) var titlebarDoubleClickFillFrame: NSRect?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, event.clickCount == 2,
+           isKeyWindow, attachedSheet == nil, !styleMask.contains(.fullScreen),
+           isBlankTitlebar(at: event.locationInWindow) {
+            // 透明标题栏的空白处由内容视图接收，按 macOS 的标题栏双击偏好处理。
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "Minimize":
+                performMiniaturize(nil)
+            case "Fill":
+                titlebarDoubleClickFillFrame = screen?.visibleFrame
+                performZoom(nil)
+                titlebarDoubleClickFillFrame = nil
+            case "Maximize", "Zoom", nil:
+                performZoom(nil)
+            default:
+                break
+            }
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    private func isBlankTitlebar(at point: NSPoint) -> Bool {
+        guard let contentView, let frameView = contentView.superview,
+              point.y >= contentLayoutRect.maxY, point.y < frame.height else { return false }
+        // 从窗口框架命中测试，原生窗口按钮和自绘导航按钮都保留原来的点击行为。
+        var target = frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point)
+        while let view = target {
+            if view is NSControl { return false }
+            if view === contentView { return true }
+            target = view.superview
+        }
+        return false
     }
 }
 
