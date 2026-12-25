@@ -106,7 +106,13 @@ final class ToolbarOptionInterceptor {
     }
 
     private func attribute(_ name: String, of element: AXUIElement) -> AnyObject? { var value: CFTypeRef?; guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }; return value }
-    private func parent(of element: AXUIElement) -> AXUIElement? { var value: CFTypeRef?; guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &value) == .success else { return nil }; return value as! AXUIElement }
+    private func parent(of element: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &value) == .success,
+              let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
     private func log(_ message: String) { PluginService.shared.appendRunLog(FWRunLogRecord(event: FWRunLogEvent.build, summary: message, status: 0, level: FWRunLogLevel.info, phase: FWIPC.Phase.build)) }
 
     private func showPermissionAlert(_ permission: MissingPermission) {

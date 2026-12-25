@@ -269,7 +269,7 @@ final class ToolbarActionHandler: NSObject {
             anchor.orderFrontRegardless()
 
             // 保持 Finder 为前台应用，避免 Option 点击触发 Finder 标签关闭。
-            let chosen = menu.popUp(positioning: nil, at: .zero, in: anchor.contentView)
+            _ = menu.popUp(positioning: nil, at: .zero, in: anchor.contentView)
             anchor.orderOut(nil)
         }
     }
